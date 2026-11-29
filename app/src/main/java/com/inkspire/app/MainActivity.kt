@@ -268,12 +268,12 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onSave: (Bitmap) -
             Spacer(Modifier.width(18.dp))
             listOf("File", "Edit", "View", "Layer", "Select", "Filter").forEach {
                 Text(it, color = TextMuted, fontSize = 11.sp, modifier = Modifier.clickable {
-                    if (it == "File") surface?.let(onSave)
+                    if (it == "File") surface?.let { view -> onSave(view.snapshot()) }
                     if (it == "Edit") surface?.undo()
                 }.padding(horizontal = 5.dp, vertical = 8.dp))
             }
             Spacer(Modifier.weight(1f))
-            Icon(Icons.Default.Save, "Save PNG", tint = Accent, modifier = Modifier.clickable { surface?.let(onSave) }.size(22.dp))
+            Icon(Icons.Default.Save, "Save PNG", tint = Accent, modifier = Modifier.clickable { surface?.let { view -> onSave(view.snapshot()) } }.size(22.dp))
             Spacer(Modifier.width(10.dp))
             Text("Home", color = TextMuted, fontSize = 11.sp, modifier = Modifier.clickable(onClick = onBack))
         }
@@ -347,7 +347,7 @@ private class InkCanvasView(context: Context) : View(context) {
     private var size = 7f
     private var eraser = false
 
-    fun setBrush(c: Int, s: Float, e: Boolean) { color = c; size = s; eraser = e; invalidate() }
+    fun setBrush(c: Int, s: Float, e: Boolean) { color = c; size = s; eraser = e; invalidate() }\n    fun snapshot(): Bitmap = bitmap.copy(Bitmap.Config.ARGB_8888, false)
     fun undo() {
         if (undoStack.isNotEmpty()) {
             val previous = undoStack.removeLast()
