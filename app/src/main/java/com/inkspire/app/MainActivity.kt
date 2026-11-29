@@ -347,7 +347,8 @@ private class InkCanvasView(context: Context) : View(context) {
     private var size = 7f
     private var eraser = false
 
-    fun setBrush(c: Int, s: Float, e: Boolean) { color = c; size = s; eraser = e; invalidate() }\n    fun snapshot(): Bitmap = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+    fun setBrush(c: Int, s: Float, e: Boolean) { color = c; size = s; eraser = e; invalidate() }
+    fun snapshot(): Bitmap = bitmap.copy(Bitmap.Config.ARGB_8888, false)
     fun undo() {
         if (undoStack.isNotEmpty()) {
             val previous = undoStack.removeLast()
