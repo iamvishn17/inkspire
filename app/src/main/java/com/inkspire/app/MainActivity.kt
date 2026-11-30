@@ -1056,6 +1056,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         val w = source.width * scale
         val h = source.height * scale
         NativeCanvas(fitted).drawBitmap(source, null, android.graphics.RectF((documentWidth - w) / 2f, (documentHeight - h) / 2f, (documentWidth + w) / 2f, (documentHeight + h) / 2f), bitmapPaint)
+        if (!source.isRecycled) source.recycle()
         saveHistoryState()
         val layer = CanvasLayer(nextLayerId++, "Imported layer", fitted)
         layers.add(layer)
