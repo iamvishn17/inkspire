@@ -269,6 +269,7 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
     var showColorPalette by remember { mutableStateOf(false) }
     var activeDocumentName by remember(name) { mutableStateOf(name) }
     var lastSavedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var currentSaveUri by remember { mutableStateOf<android.net.Uri?>(null) }
     var fileDialog by remember { mutableStateOf("") }
     var pressureSensitivity by remember { mutableFloatStateOf(1f) }
     val context = LocalContext.current
@@ -306,17 +307,25 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                             if (loaded != null) {
                                 surface?.replaceBitmap(loaded)
                                 activeDocumentName = display
+                                currentSaveUri = uri
                                 lastSavedBitmap = surface?.snapshot()
                             }
                         }
                     },
                     onSave = {
-                        surface?.let { val snap = it.snapshot(); onSave(snap); lastSavedBitmap = snap.copy(Bitmap.Config.ARGB_8888, false) }
+                        surface?.let { view ->
+                            val snap = view.snapshot()
+                            val target = currentSaveUri
+                            if (target != null) context.contentResolver.openOutputStream(target)?.use { PsdCodec.writeFlattened(snap, it) }
+                            else onSave(snap)
+                            lastSavedBitmap = snap.copy(Bitmap.Config.ARGB_8888, false)
+                        }
                     },
                     onSaveAs = { uri ->
                         surface?.snapshot()?.let { snap ->
                             context.contentResolver.openOutputStream(uri)?.use { PsdCodec.writeFlattened(snap, it) }
                             lastSavedBitmap = snap.copy(Bitmap.Config.ARGB_8888, false)
+                            currentSaveUri = uri
                             activeDocumentName = uri.lastPathSegment?.substringAfterLast('/') ?: activeDocumentName
                         }
                     },
@@ -348,6 +357,7 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                                 if (asLayer) surface?.mergeBitmap(loaded) else {
                                     surface?.replaceBitmap(loaded)
                                     activeDocumentName = display
+                                    currentSaveUri = null
                                     lastSavedBitmap = surface?.snapshot()
                                 }
                             }
