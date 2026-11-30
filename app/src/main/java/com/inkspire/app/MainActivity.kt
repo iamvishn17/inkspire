@@ -364,9 +364,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
     Column(Modifier.fillMaxSize().background(AppBg)) {
         WorkspaceMenuBar {
             // Dedicated top menu strip, constrained to the available screen width.
-            Row(Modifier.fillMaxWidth().height(46.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("INKSPIRE", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-                Spacer(Modifier.width(12.dp))
+            Row(Modifier.fillMaxWidth().height(46.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 InkspireFileMenu(
                     documentName = activeDocumentName,
                     onNew = onNewDocument,
@@ -525,7 +523,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                     Box {
                         Text(menu, color = if (openMenu == menu) Accent else TextMain, fontSize = 13.sp,
                             fontWeight = if (openMenu == menu) FontWeight.SemiBold else FontWeight.Normal,
-                            modifier = Modifier.clickable { openMenu = if (openMenu == menu) "" else menu }.padding(horizontal = 10.dp, vertical = 15.dp))
+                            modifier = Modifier.clickable { openMenu = if (openMenu == menu) "" else menu }.padding(horizontal = 8.dp, vertical = 15.dp))
                         DropdownMenu(expanded = openMenu == menu, onDismissRequest = { openMenu = "" }, modifier = Modifier.background(Panel)) {
                             menuItems.forEach { item ->
                                 DropdownMenuItem(text = { Text(item, color = TextMain, fontSize = 13.sp) }, onClick = {
@@ -651,9 +649,9 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
             Row(Modifier.fillMaxWidth().height(42.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(selectedTool, color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.width(16.dp))
-            Text("Size  \${brushSize.toInt()} px", color = TextMain, fontSize = 11.sp)
+            Text("Size  ${brushSize.toInt()} px", color = TextMain, fontSize = 11.sp)
             Spacer(Modifier.width(14.dp))
-            Text("Opacity  \${(opacity * 100).toInt()}%", color = TextMain, fontSize = 11.sp)
+            Text("Opacity  ${(opacity * 100).toInt()}%", color = TextMain, fontSize = 11.sp)
             Spacer(Modifier.weight(1f))
             Text("−", color = TextMain, fontSize = 18.sp, modifier = Modifier.clickable { brushSize = (brushSize - 1f).coerceAtLeast(1f); surface?.setBrush(selectedColor, brushSize, selectedTool == "Eraser") }.padding(horizontal = 7.dp))
             Text("+", color = TextMain, fontSize = 18.sp, modifier = Modifier.clickable { brushSize = (brushSize + 1f).coerceAtMost(100f); surface?.setBrush(selectedColor, brushSize, selectedTool == "Eraser") }.padding(horizontal = 7.dp))
