@@ -87,6 +87,8 @@ internal object InkDocumentFormat {
         }
         require(metadata.dpi in 1..9600) { "DPI must be between 1 and 9600." }
         require(metadata.unit in setOf("px", "in", "cm", "mm")) { "Unsupported canvas unit." }
+        require(metadata.colorSpace == "sRGB") { "Only sRGB documents are currently supported." }
+        require(isValidBackground(metadata.background)) { "Unsupported document background." }
         require(metadata.tileSize == TILE_SIZE) { "This Inkspire version supports 512px document tiles." }
         require(layers.isNotEmpty() && layers.size <= 2000) { "A document must contain between 1 and 2000 layers." }
         layers.forEach {
@@ -109,7 +111,6 @@ internal object InkDocumentFormat {
         require(metadata.dpi in 1..9600 && metadata.unit in setOf("px", "in", "cm", "mm"))
         require(isValidBackground(metadata.background)) { "Unsupported document background." }
         require(metadata.colorSpace == "sRGB") { "Only sRGB documents are currently supported." }
-        require(isValidBackground(metadata.background)) { "Unsupported document background." }
         require(document.layers.isNotEmpty() && document.layers.size <= 2000)
         require(metadata.width.toLong() * metadata.height.toLong() * document.layers.size.toLong() <= MAX_PIXELS)
         val layerIds = document.layers.map { it.id }
@@ -133,6 +134,9 @@ internal object InkDocumentFormat {
         val thumbHeight = (metadata.height * scale).toInt().coerceAtLeast(1)
         val thumbnail = Bitmap.createBitmap(thumbWidth, thumbHeight, Bitmap.Config.ARGB_8888)
         val thumbCanvas = Canvas(thumbnail)
+        if (metadata.background != "transparent") {
+            thumbCanvas.drawColor(if (metadata.background == "white") android.graphics.Color.WHITE else android.graphics.Color.parseColor(metadata.background))
+        }
         thumbCanvas.scale(scale, scale)
         val thumbPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
         document.layers.forEach { layer ->
@@ -408,7 +412,7 @@ internal object InkDocumentFormat {
             dpi = d.optInt("dpi", 300),
             unit = d.optString("unit", "px"),
             colorSpace = d.optString("colorSpace", "sRGB"),
-            background = d.optString("background", "transparent"),
+            background = d.optString("background", "white"),
             tileSize = r.optInt("tileSize", TILE_SIZE)
         )
         val layerJson = root.getJSONArray("layers")
@@ -416,6 +420,8 @@ internal object InkDocumentFormat {
         require(metadata.width in 1..MAX_DIMENSION && metadata.height in 1..MAX_DIMENSION)
         require(metadata.width.toLong() * metadata.height.toLong() * layerJson.length().toLong() <= MAX_PIXELS)
         require(metadata.tileSize == TILE_SIZE)
+        require(metadata.colorSpace == "sRGB")
+        require(isValidBackground(metadata.background))
         val layers = ArrayList<Layer>(layerJson.length())
         try {
             for (i in 0 until layerJson.length()) {
