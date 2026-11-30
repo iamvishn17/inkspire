@@ -798,10 +798,12 @@ private data class CanvasHistory(
     val layers: List<CanvasHistoryLayer>? = null,
     val selectedId: Int,
     val tileLayerId: Int? = null,
-    val tileDelta: TileDelta? = null
+    val tileDelta: TileDelta? = null,
+    val tileDeltas: Map<Int, TileDelta>? = null
 ) {
     val memoryBytes: Long
-        get() = (layers?.sumOf { it.tiles.allocatedPixelCount() * 4L } ?: 0L) + (tileDelta?.memoryBytes ?: 0L)
+        get() = (layers?.sumOf { it.tiles.allocatedPixelCount() * 4L } ?: 0L) +
+            (tileDelta?.memoryBytes ?: 0L) + (tileDeltas?.values?.sumOf { it.memoryBytes } ?: 0L)
 }
 
 private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: Int = 3000) : View(context) {
@@ -951,6 +953,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     private fun recycleHistory(history: CanvasHistory) {
         history.layers?.forEach { it.tiles.release() }
         history.tileDelta?.release()
+        history.tileDeltas?.values?.forEach { it.release() }
     }
 
     private fun restoreHistory(history: CanvasHistory) {
@@ -978,7 +981,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         }
         redoStack.forEach { recycleHistory(it) }
         redoStack.clear()
-        val history = CanvasHistory(selectedId = selectedLayerId, tileLayerId = layerId, tileDelta = delta)
+        val history = CanvasHistory(selectedId = selectedLayerId, tileDeltas = mapOf(layerId to delta))
         if (history.memoryBytes <= maxHistoryBytes) {
             undoStack.addLast(history)
             trimHistory(undoStack)
@@ -990,9 +993,9 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     fun undo() {
         if (undoStack.isEmpty()) return
         val history = undoStack.removeLast()
-        val delta = history.tileDelta
-        if (delta != null && history.tileLayerId != null) {
-            layers.firstOrNull { it.id == history.tileLayerId }?.tiles?.applyDelta(delta, useAfter = false)
+        val deltas = history.tileDeltas ?: history.tileLayerId?.let { id -> history.tileDelta?.let { mapOf(id to it) } }
+        if (deltas != null) {
+            deltas.forEach { (layerId, delta) -> layers.firstOrNull { it.id == layerId }?.tiles?.applyDelta(delta, useAfter = false) }
             redoStack.addLast(history)
             trimHistory(redoStack)
             publishLayers()
@@ -1011,9 +1014,9 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     fun redo() {
         if (redoStack.isEmpty()) return
         val history = redoStack.removeLast()
-        val delta = history.tileDelta
-        if (delta != null && history.tileLayerId != null) {
-            layers.firstOrNull { it.id == history.tileLayerId }?.tiles?.applyDelta(delta, useAfter = true)
+        val deltas = history.tileDeltas ?: history.tileLayerId?.let { id -> history.tileDelta?.let { mapOf(id to it) } }
+        if (deltas != null) {
+            deltas.forEach { (layerId, delta) -> layers.firstOrNull { it.id == layerId }?.tiles?.applyDelta(delta, useAfter = true) }
             undoStack.addLast(history)
             trimHistory(undoStack)
             publishLayers()
@@ -1249,15 +1252,31 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     }
 
     fun fillCanvas(fillColor: Int) {
-        saveHistoryState()
-        activeLayer.tiles.fill(fillColor)
+        if (activeLayer.locked) return
+        val edit = activeLayer.tiles.beginFullEdit(includeEmptyTiles = true)
+        activeLayer.tiles.fill(fillColor, edit)
+        pushStrokeHistory(activeLayer.id, activeLayer.tiles.finishEdit(edit))
         onContentChanged?.invoke()
         invalidate()
     }
 
     fun clearCanvas() {
-        saveHistoryState()
-        layers.forEach { it.tiles.clear() }
+        val deltas = LinkedHashMap<Int, TileDelta>()
+        layers.filterNot { it.locked }.forEach { layer ->
+            val edit = layer.tiles.beginFullEdit()
+            layer.tiles.clear(edit)
+            val delta = layer.tiles.finishEdit(edit)
+            if (delta.before.isNotEmpty()) deltas[layer.id] = delta else delta.release()
+        }
+        if (deltas.isNotEmpty()) {
+            redoStack.forEach { recycleHistory(it) }
+            redoStack.clear()
+            val history = CanvasHistory(selectedId = selectedLayerId, tileDeltas = deltas)
+            if (history.memoryBytes <= maxHistoryBytes) {
+                undoStack.addLast(history)
+                trimHistory(undoStack)
+            } else recycleHistory(history)
+        }
         onContentChanged?.invoke()
         invalidate()
     }
