@@ -272,6 +272,7 @@ internal object InkDocumentFormat {
         var selectedLayerId: String? = null
         var totalBytes = 0L
         val seenTileEntries = HashSet<String>()
+        val seenArchiveEntries = HashSet<String>()
         var tileEntryCount = 0
         try {
         ZipInputStream(input).use { zip ->
@@ -279,6 +280,7 @@ internal object InkDocumentFormat {
                 val entry = zip.nextEntry ?: break
                 require(!entry.isDirectory) { "Unexpected directory entry in .ink archive." }
                 val name = entry.name
+                require(seenArchiveEntries.add(name)) { "Duplicate archive entry: $name" }
                 require(!name.startsWith("/") && !name.contains("..") && !name.contains('\\')) {
                     "Unsafe path in .ink archive."
                 }
@@ -338,7 +340,7 @@ internal object InkDocumentFormat {
                     }
                     selectedLayerId = root.optString("selectedLayerId").takeIf { it.isNotBlank() }
                     require(selectedLayerId == null || selectedLayerId in ids) { "Selected layer does not exist." }
-                } else if (name.startsWith("layers/") && name.endsWith(".png")) {
+                } else if (name.startsWith("layers/")) {
                     val docMetadata = metadata ?: error("The .ink manifest must appear before its tile data.")
                     val match = Regex("^layers/(\\d+)/tiles/(\\d+)_(\\d+)\\.png$").matchEntire(name)
                         ?: error("Invalid tile entry path.")
