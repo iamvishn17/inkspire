@@ -74,6 +74,7 @@ private fun InkspireApp() {
     var projectWidth by remember { mutableIntStateOf(3000) }
     var projectHeight by remember { mutableIntStateOf(3000) }
     var projectDpi by remember { mutableIntStateOf(300) }
+    var projectUnit by remember { mutableStateOf("px") }
     var showCreate by remember { mutableStateOf(false) }
     var recent by remember { mutableStateOf(prefs.getStringSet("recent_projects", emptySet())?.toList() ?: emptyList()) }
 
@@ -94,12 +95,13 @@ private fun InkspireApp() {
                     canvasWidth = projectWidth,
                     canvasHeight = projectHeight,
                     canvasDpi = projectDpi,
+                    canvasUnit = projectUnit,
                     onBack = { screen = "home" },
                     onNewDocument = { screen = "home"; showCreate = true },
                     onSave = { layers, bitmap ->
                         val safe = projectName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "Artwork" }
                         val file = File(context.filesDir, "$safe.ink")
-                        file.outputStream().buffered().use { InkDocumentBridge.write(layers, bitmap, projectName, it) }
+                        file.outputStream().buffered().use { InkDocumentBridge.write(layers, bitmap, projectName, it, projectDpi, projectUnit) }
                         recent = (listOf(projectName) + recent.filterNot { it == projectName }).take(12)
                         prefs.edit().putStringSet("recent_projects", recent.toSet()).apply()
                     }
@@ -108,11 +110,12 @@ private fun InkspireApp() {
             if (showCreate) {
                 NewDocumentDialog(
                     onDismiss = { showCreate = false },
-                    onCreate = { name, width, height, dpi ->
+                    onCreate = { name, width, height, dpi, unit ->
                         projectName = name.ifBlank { "Untitled" }
                         projectWidth = width
                         projectHeight = height
                         projectDpi = dpi
+                        projectUnit = unit
                         prefs.edit().putInt("last_width", width).putInt("last_height", height).putInt("last_dpi", dpi).apply()
                         showCreate = false
                         screen = "workspace"
@@ -189,11 +192,13 @@ private fun HomeScreen(accountId: String, recent: List<String>, onCreate: () -> 
 }
 
 @Composable
-private fun NewDocumentDialog(onDismiss: () -> Unit, onCreate: (String, Int, Int, Int) -> Unit) {
+private fun NewDocumentDialog(onDismiss: () -> Unit, onCreate: (String, Int, Int, Int, String) -> Unit) {
     var name by remember { mutableStateOf("Untitled") }
     var width by remember { mutableStateOf("3000") }
     var height by remember { mutableStateOf("3000") }
     var dpi by remember { mutableStateOf("300") }
+    var unit by remember { mutableStateOf("px") }
+    var unitMenu by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Panel,
@@ -202,10 +207,10 @@ private fun NewDocumentDialog(onDismiss: () -> Unit, onCreate: (String, Int, Int
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 DarkField(name, { name = it }, "File name")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f)) { Text("Width (px)", color = TextMuted, fontSize = 11.sp); DarkField(width, { width = it }, "3000") }
-                    Column(Modifier.weight(1f)) { Text("Height (px)", color = TextMuted, fontSize = 11.sp); DarkField(height, { height = it }, "3000") }
+                    Column(Modifier.weight(1f)) { Text("Width ($unit)", color = TextMuted, fontSize = 11.sp); DarkField(width, { width = it }, "3000") }
+                    Column(Modifier.weight(1f)) { Text("Height ($unit)", color = TextMuted, fontSize = 11.sp); DarkField(height, { height = it }, "3000") }
                 }
-                Text("Resolution (DPI)", color = TextMuted, fontSize = 11.sp)
+                Box {\n                    Text("Units: $unit  ▾", color = Accent, modifier = Modifier.clickable { unitMenu = true }.padding(vertical = 4.dp))\n                    DropdownMenu(expanded = unitMenu, onDismissRequest = { unitMenu = false }) {\n                        listOf("px", "in", "cm", "mm").forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { unit = option; unitMenu = false }) }\n                    }\n                }\n                Text("Resolution (DPI)", color = TextMuted, fontSize = 11.sp)
                 DarkField(dpi, { dpi = it }, "300")
                 Text("Canvas: transparent • Default format: .ink", color = TextMuted, fontSize = 10.sp)
             }
@@ -221,7 +226,7 @@ private fun NewDocumentDialog(onDismiss: () -> Unit, onCreate: (String, Int, Int
 }
 
 @Composable
-private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, canvasDpi: Int, onBack: () -> Unit, onNewDocument: () -> Unit, onSave: (List<PsdLayer>, Bitmap) -> Unit) {
+private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, canvasDpi: Int, canvasUnit: String, onBack: () -> Unit, onNewDocument: () -> Unit, onSave: (List<PsdLayer>, Bitmap) -> Unit) {
     var selectedTool by remember { mutableStateOf("Pen") }
     var selectedColor by remember { mutableIntStateOf(android.graphics.Color.BLACK) }
     var brushSize by remember { mutableFloatStateOf(7f) }
@@ -302,7 +307,7 @@ private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, c
                         surface?.let { view ->
                             val snap = view.snapshot()
                             val target = currentSaveUri
-                            if (target != null) InkDocumentBridge.writeToUri(context, target, view.layerData(), snap, activeDocumentName)
+                            if (target != null) InkDocumentBridge.writeToUri(context, target, view.layerData(), snap, activeDocumentName, canvasDpi, canvasUnit)
                             else onSave(view.layerData(), snap)
                             lastSavedBitmap = snap.copy(Bitmap.Config.ARGB_8888, false)
                             hasUnsavedChanges = false
@@ -310,7 +315,7 @@ private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, c
                     },
                     onSaveAs = { uri ->
                         surface?.snapshot()?.let { snap ->
-                            InkDocumentBridge.writeToUri(context, uri, surface?.layerData() ?: emptyList(), snap, activeDocumentName)
+                            InkDocumentBridge.writeToUri(context, uri, surface?.layerData() ?: emptyList(), snap, activeDocumentName, canvasDpi, canvasUnit)
                             lastSavedBitmap = snap.copy(Bitmap.Config.ARGB_8888, false)
                             currentSaveUri = uri
                             hasUnsavedChanges = false
@@ -318,7 +323,7 @@ private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, c
                         }
                     },
                     onSaveDuplicate = { uri ->
-                        surface?.let { view -> view.snapshot().let { snap -> InkDocumentBridge.writeToUri(context, uri, view.layerData(), snap, activeDocumentName) } }
+                        surface?.let { view -> view.snapshot().let { snap -> InkDocumentBridge.writeToUri(context, uri, view.layerData(), snap, activeDocumentName, canvasDpi, canvasUnit) } }
                     },
                     onRevert = { lastSavedBitmap?.let { surface?.replaceBitmap(it); hasUnsavedChanges = false } },
                     onExport = { uri, mime ->
