@@ -809,6 +809,7 @@ private data class CanvasHistory(
 private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: Int = 3000) : View(context) {
     private var documentWidth = initialWidth.coerceAtLeast(1)
     private var documentHeight = initialHeight.coerceAtLeast(1)
+    private var documentBackground = "white"
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -890,6 +891,10 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     private fun makeComposite(): Bitmap {
         val result = Bitmap.createBitmap(documentWidth, documentHeight, Bitmap.Config.ARGB_8888)
         val target = NativeCanvas(result)
+        if (documentBackground != "transparent") {
+            val backgroundColor = if (documentBackground == "white") android.graphics.Color.WHITE else android.graphics.Color.parseColor(documentBackground)
+            target.drawColor(backgroundColor)
+        }
         for (layer in layers) {
             if (!layer.visible || layer.opacity <= 0f) continue
             applyLayerPaint(layer)
@@ -907,7 +912,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
 
     fun tiledDocument(name: String, dpi: Int, unit: String, copyTiles: Boolean = false): InkDocumentFormat.TiledDocument =
         InkDocumentFormat.TiledDocument(
-            InkDocumentFormat.Metadata(name.substringBeforeLast('.', name).ifBlank { "Untitled" }, documentWidth, documentHeight, dpi, unit),
+            InkDocumentFormat.Metadata(name.substringBeforeLast('.', name).ifBlank { "Untitled" }, documentWidth, documentHeight, dpi, unit, background = documentBackground),
             layers.map { layer ->
                 InkDocumentFormat.TiledLayer(
                     layer.id.toString(), layer.name, layer.visible, layer.opacity,
@@ -1159,6 +1164,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         require(document.layers.isNotEmpty())
         documentWidth = document.metadata.width
         documentHeight = document.metadata.height
+        documentBackground = document.metadata.background
         layers.forEach { it.tiles.release() }
         layers.clear()
         clearHistory()
@@ -1329,8 +1335,28 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         target.translate(width / 2f + offsetX, height / 2f + offsetY)
         target.scale(scale, scale)
         target.translate(-documentWidth / 2f, -documentHeight / 2f)
-        val paper = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
-        target.drawRect(0f, 0f, documentWidth.toFloat(), documentHeight.toFloat(), paper)
+        if (documentBackground == "transparent") {
+            val cell = 32f
+            val light = Paint().apply { color = android.graphics.Color.rgb(238, 238, 238) }
+            val dark = Paint().apply { color = android.graphics.Color.rgb(205, 205, 205) }
+            var y = 0f
+            var row = 0
+            while (y < documentHeight) {
+                var x = 0f
+                var column = 0
+                while (x < documentWidth) {
+                    target.drawRect(x, y, minOf(x + cell, documentWidth.toFloat()), minOf(y + cell, documentHeight.toFloat()), if ((row + column) % 2 == 0) light else dark)
+                    x += cell
+                    column++
+                }
+                y += cell
+                row++
+            }
+        } else {
+            val backgroundColor = if (documentBackground == "white") android.graphics.Color.WHITE else android.graphics.Color.parseColor(documentBackground)
+            val paper = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = backgroundColor }
+            target.drawRect(0f, 0f, documentWidth.toFloat(), documentHeight.toFloat(), paper)
+        }
         for (layer in layers) {
             if (!layer.visible || layer.opacity <= 0f) continue
             applyLayerPaint(layer)
