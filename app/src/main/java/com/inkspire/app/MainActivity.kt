@@ -395,7 +395,12 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                 Text(activeDocumentName, color = TextMuted, fontSize = 11.sp, maxLines = 1)
                 Spacer(Modifier.width(12.dp))
                 Text("Save", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable { surface?.let { val snap = it.snapshot(); onSave(snap); lastSavedBitmap = snap.copy(Bitmap.Config.ARGB_8888, false) } }.padding(7.dp))
+                    modifier = Modifier.clickable { surface?.let { view ->
+                        val snap = view.snapshot()
+                        val target = currentSaveUri
+                        if (target != null) context.contentResolver.openOutputStream(target)?.use { PsdCodec.writeFlattened(snap, it) } else onSave(snap)
+                        lastSavedBitmap = snap.copy(Bitmap.Config.ARGB_8888, false)
+                    } }.padding(7.dp))
                 Text("Home", color = TextMuted, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onBack).padding(7.dp))
             }
             Divider(color = Panel2, thickness = 1.dp)
