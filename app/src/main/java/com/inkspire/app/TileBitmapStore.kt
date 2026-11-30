@@ -1,6 +1,7 @@
 package com.inkspire.app
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -36,7 +37,9 @@ internal class TileBitmapStore(
     val height: Int,
     private val tileSize: Int = InkDocumentFormat.TILE_SIZE
 ) {
-    private val tiles = LinkedHashMap<Long, Bitmap>()
+    private val tiles = LinkedHashMap<Long, Bitmap>(16, 0.75f, true)
+    private val compressedTiles = LinkedHashMap<Long, ByteArray>()
+    private val maxResidentTiles = 8
 
     init {
         require(width > 0 && height > 0)
@@ -58,11 +61,41 @@ internal class TileBitmapStore(
         return pixels.all { (it ushr 24) == 0 }
     }
 
-    fun allocatedTileCount(): Int = tiles.size
-    fun allocatedPixelCount(): Long = tiles.values.sumOf { it.width.toLong() * it.height.toLong() }
+    fun allocatedTileCount(): Int = tiles.size + compressedTiles.size
+    fun residentTileCount(): Int = tiles.size
+    fun allocatedPixelCount(): Long =
+        (tiles.keys + compressedTiles.keys).distinct().sumOf { key ->
+            tileWidth(tileX(key)).toLong() * tileHeight(tileY(key)).toLong()
+        }
+
+    private fun encodeTile(bitmap: Bitmap): ByteArray {
+        val output = java.io.ByteArrayOutputStream()
+        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) { "Could not cache canvas tile." }
+        return output.toByteArray()
+    }
+
+    private fun trimResidentTiles(protectedKey: Long? = null) {
+        while (tiles.size > maxResidentTiles) {
+            val candidate = tiles.entries.firstOrNull { it.key != protectedKey } ?: return
+            compressedTiles[candidate.key] = encodeTile(candidate.value)
+            candidate.value.recycle()
+            tiles.remove(candidate.key)
+        }
+    }
+
+    private fun tileAt(key: Long): Bitmap? {
+        tiles[key]?.let { return it }
+        val encoded = compressedTiles.remove(key) ?: return null
+        val decoded = BitmapFactory.decodeByteArray(encoded, 0, encoded.size)
+            ?: error("Could not restore a cached canvas tile.")
+        tiles[key] = decoded
+        trimResidentTiles(key)
+        return decoded
+    }
 
     internal fun forEachAllocatedTile(block: (tileX: Int, tileY: Int, bitmap: Bitmap) -> Unit) {
-        tiles.forEach { (k, bitmap) -> block(tileX(k), tileY(k), bitmap) }
+        val keys = (tiles.keys + compressedTiles.keys).distinct().toList()
+        keys.forEach { key -> tileAt(key)?.let { block(tileX(key), tileY(key), it) } }
     }
 
     internal fun putTile(tileX: Int, tileY: Int, bitmap: Bitmap) {
@@ -75,10 +108,12 @@ internal class TileBitmapStore(
         require(bitmap.width == expectedWidth && bitmap.height == expectedHeight)
         val k = key(tileX, tileY)
         tiles.remove(k)?.let { if (!it.isRecycled) it.recycle() }
+        compressedTiles.remove(k)
         val pixels = IntArray(bitmap.width * bitmap.height)
         bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
         if (pixels.any { (it ushr 24) != 0 }) {
             tiles[k] = bitmap
+            trimResidentTiles(k)
         } else if (!bitmap.isRecycled) {
             bitmap.recycle()
         }
@@ -86,12 +121,12 @@ internal class TileBitmapStore(
 
     private fun obtain(x: Int, y: Int, create: Boolean): Bitmap? {
         val k = key(x, y)
-        tiles[k]?.let { return it }
+        tileAt(k)?.let { return it }
         if (!create) return null
         val w = tileWidth(x)
         val h = tileHeight(y)
         if (w <= 0 || h <= 0) return null
-        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { tiles[k] = it }
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { tiles[k] = it; trimResidentTiles(k) }
     }
 
     fun beginEdit(): TileEditTransaction = TileEditTransaction()
@@ -101,12 +136,13 @@ internal class TileBitmapStore(
         edit.completed = true
         val after = LinkedHashMap<Long, Bitmap?>()
         edit.before.keys.forEach { k ->
-            val current = tiles[k]
+            val current = tileAt(k)
             if (current != null && isTransparent(current)) {
                 tiles.remove(k)
+                compressedTiles.remove(k)
                 current.recycle()
             }
-            after[k] = tiles[k]?.copy(Bitmap.Config.ARGB_8888, false)
+            after[k] = tileAt(k)?.copy(Bitmap.Config.ARGB_8888, false)
         }
         val changedBefore = LinkedHashMap<Long, Bitmap?>()
         val changedAfter = LinkedHashMap<Long, Bitmap?>()
@@ -127,8 +163,10 @@ internal class TileBitmapStore(
         val values = if (useAfter) delta.after else delta.before
         values.forEach { (k, bitmap) ->
             tiles.remove(k)?.let { if (!it.isRecycled) it.recycle() }
+            compressedTiles.remove(k)
             if (bitmap != null && !bitmap.isRecycled) {
                 tiles[k] = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+                trimResidentTiles(k)
             }
         }
     }
@@ -173,7 +211,7 @@ internal class TileBitmapStore(
         val maxY = floor(viewport.bottom.coerceAtMost(height.toFloat() - 1f) / tileSize).toInt()
         if (maxX < minX || maxY < minY) return
         for (ty in minY..maxY) for (tx in minX..maxX) {
-            val tile = tiles[key(tx, ty)] ?: continue
+            val tile = tileAt(key(tx, ty)) ?: continue
             target.drawBitmap(tile, left(tx).toFloat(), top(ty).toFloat(), paint)
         }
     }
@@ -240,14 +278,17 @@ internal class TileBitmapStore(
     fun deepCopy(): TileBitmapStore {
         val copy = TileBitmapStore(width, height, tileSize)
         tiles.forEach { (k, bitmap) -> copy.tiles[k] = bitmap.copy(Bitmap.Config.ARGB_8888, false) }
+        compressedTiles.forEach { (k, bytes) -> copy.compressedTiles[k] = bytes.copyOf() }
+        copy.trimResidentTiles()
         return copy
     }
 
     fun replaceWith(other: TileBitmapStore) {
         require(width == other.width && height == other.height)
-        tiles.values.forEach { if (!it.isRecycled) it.recycle() }
-        tiles.clear()
-        other.tiles.forEach { (k, bitmap) -> tiles[k] = bitmap.copy(Bitmap.Config.ARGB_8888, false) }
+        release()
+        other.forEachAllocatedTile { tx, ty, bitmap ->
+            putTile(tx, ty, bitmap.copy(Bitmap.Config.ARGB_8888, false))
+        }
     }
 
     /** Materializes a full-size bitmap for compatibility APIs only. */
@@ -260,6 +301,7 @@ internal class TileBitmapStore(
     fun release() {
         tiles.values.forEach { if (!it.isRecycled) it.recycle() }
         tiles.clear()
+        compressedTiles.clear()
     }
 
     companion object {
