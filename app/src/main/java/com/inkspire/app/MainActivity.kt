@@ -12,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -297,16 +298,39 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
     fun clearRecoveryCopies() { autosaveStore.recoverableDocuments().forEach { autosaveStore.discard(it) } }
     val autosaveExecutor = remember { java.util.concurrent.Executors.newSingleThreadExecutor() }
     val autosaveHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    val autosaveInFlight = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    val autosaveDirty = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     var pendingRecovery by remember { mutableStateOf(autosaveStore.recoverableDocuments().firstOrNull()) }
     val autosaveTask = remember {
         Runnable {
-            val view = surface
-            if (view != null) {
-                val recoveryDocument = view.tiledDocument(activeDocumentName, activeDpi, activeUnit, copyTiles = true)
+            val view = surface ?: return@Runnable
+            // Never queue multiple full tile snapshots: on lower-memory tablets this
+            // can otherwise retain several copies while the previous ZIP is written.
+            if (!autosaveInFlight.compareAndSet(false, true)) {
+                autosaveDirty.set(true)
+                return@Runnable
+            }
+            val recoveryDocument = try {
+                view.tiledDocument(activeDocumentName, activeDpi, activeUnit, copyTiles = true)
+            } catch (_: Throwable) {
+                autosaveInFlight.set(false)
+                return@Runnable
+            }
+            try {
                 autosaveExecutor.execute {
-                    runCatching { autosaveStore.save(recoveryDocument) }
-                    recoveryDocument.layers.forEach { it.tiles.release() }
+                    try {
+                        runCatching { autosaveStore.save(recoveryDocument) }
+                    } finally {
+                        recoveryDocument.layers.forEach { it.tiles.release() }
+                        autosaveInFlight.set(false)
+                        if (autosaveDirty.getAndSet(false)) {
+                            autosaveHandler.postDelayed(autosaveTask, 400L)
+                        }
+                    }
                 }
+            } catch (_: java.util.concurrent.RejectedExecutionException) {
+                recoveryDocument.layers.forEach { it.tiles.release() }
+                autosaveInFlight.set(false)
             }
         }
     }
@@ -333,7 +357,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
     Column(Modifier.fillMaxSize().background(AppBg)) {
         // Desktop-style menu bar with a dedicated File dropdown.
         Column(Modifier.fillMaxWidth().background(Color(0xFF242529))) {
-            Row(Modifier.fillMaxWidth().height(50.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).height(50.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("INKSPIRE", color = Accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
                 Spacer(Modifier.width(22.dp))
                 InkspireFileMenu(
@@ -519,7 +543,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                         }
                     }
                 }
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.width(12.dp))
                 Text(activeDocumentName, color = TextMuted, fontSize = 11.sp, maxLines = 1)
                 Spacer(Modifier.width(12.dp))
                 Text("Save", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
