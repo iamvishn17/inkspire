@@ -51,4 +51,45 @@ internal object PsdCodec {
         }
         out.flush()
     }
+    /** Writes a baseline little-endian TIFF with uncompressed RGBA pixels. */
+    fun writeTiff(bitmap: Bitmap, output: OutputStream) {
+        val width = bitmap.width
+        val height = bitmap.height
+        require(width > 0 && height > 0)
+        val pixelBytes = width.toLong() * height.toLong() * 4L
+        require(pixelBytes <= Int.MAX_VALUE) { "Image is too large for this TIFF writer." }
+        val ifdOffset = 8
+        val entryCount = 11
+        val bitsOffset = ifdOffset + 2 + entryCount * 12 + 4
+        val pixelOffset = bitsOffset + 8
+        val out = java.io.DataOutputStream(output)
+        fun s(v: Int) { out.writeByte(v and 0xff); out.writeByte((v ushr 8) and 0xff) }
+        fun i(v: Int) { out.writeByte(v and 0xff); out.writeByte((v ushr 8) and 0xff); out.writeByte((v ushr 16) and 0xff); out.writeByte((v ushr 24) and 0xff) }
+        out.writeByte('I'.code); out.writeByte('I'.code); s(42); i(ifdOffset)
+        s(entryCount)
+        fun entry(tag: Int, type: Int, count: Int, value: Int) { s(tag); s(type); i(count); i(value) }
+        entry(256, 4, 1, width)
+        entry(257, 4, 1, height)
+        entry(258, 3, 4, bitsOffset)
+        entry(259, 3, 1, 1)
+        entry(262, 3, 1, 2)
+        entry(273, 4, 1, pixelOffset)
+        entry(277, 3, 1, 4)
+        entry(278, 4, 1, height)
+        entry(279, 4, 1, pixelBytes.toInt())
+        entry(284, 3, 1, 1)
+        entry(338, 3, 1, 2)
+        i(0)
+        s(8); s(8); s(8); s(8)
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        for (p in pixels) {
+            out.writeByte((p ushr 16) and 0xff)
+            out.writeByte((p ushr 8) and 0xff)
+            out.writeByte(p and 0xff)
+            out.writeByte((p ushr 24) and 0xff)
+        }
+        out.flush()
+    }
+
 }
