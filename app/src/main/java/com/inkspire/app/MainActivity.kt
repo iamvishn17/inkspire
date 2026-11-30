@@ -724,7 +724,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
         WorkspaceBrushBar {
             Row(
                 Modifier.fillMaxWidth()
-                    .height(if (compactLayout) 58.dp else 64.dp)
+                    .height(if (compactLayout) 66.dp else 64.dp)
                     .then(if (compactLayout) Modifier.horizontalScroll(rememberScrollState()) else Modifier.padding(horizontal = 14.dp)),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -804,7 +804,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                         val selected = selectedTool == tool
                         Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)
                             .background(if (selected) Panel2 else Color.Transparent, RoundedCornerShape(7.dp))
-                            .clickable { selectedTool = tool; surface?.setBrush(selectedColor, brushSize, tool == "Eraser") }
+                            .clickable { selectedTool = tool; surface?.setBrush(selectedColor, brushSize, tool == "Eraser", opacity) }
                             .padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(when (tool) {
                                 "Move" -> "✥"; "Pen" -> "✎"; "Pencil" -> "✐"; "Brush" -> "●"
@@ -834,7 +834,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                     }
                     view.onLayersChanged = { layerStates = it }
                     view.syncLayersUi()
-                    view.setBrush(selectedColor, brushSize, selectedTool == "Eraser")
+                    view.setBrush(selectedColor, brushSize, selectedTool == "Eraser", opacity)
                     val safeName = activeDocumentName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "Artwork" }
                     val localDocument = File(context.filesDir, "$safeName.ink")
                     if (loadExisting && localDocument.exists()) {
@@ -917,7 +917,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                     Divider(color = Panel2)
                     Text("TOOL PROPERTIES", color = TextMuted, fontSize = 9.sp, letterSpacing = 1.sp, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
                     Text("Brush size • ${brushSize.toInt()} px", color = TextMain, fontSize = 11.sp)
-                    Slider(value = brushSize, onValueChange = { brushSize = it; surface?.setBrush(selectedColor, it, selectedTool == "Eraser") }, valueRange = 1f..100f)
+                    Slider(value = brushSize, onValueChange = { brushSize = it; surface?.setBrush(selectedColor, it, selectedTool == "Eraser", opacity) }, valueRange = 1f..100f)
                     Text("Brush opacity • ${(opacity * 100).toInt()}%", color = TextMain, fontSize = 11.sp)
                     Slider(value = opacity, onValueChange = { opacity = it }, valueRange = 0f..1f)
                 }
