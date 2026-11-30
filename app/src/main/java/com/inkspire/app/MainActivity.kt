@@ -88,10 +88,10 @@ private fun InkspireApp() {
                     name = projectName,
                     onBack = { screen = "home" },
                     onNewDocument = { screen = "home"; showCreate = true },
-                    onSave = { bitmap ->
+                    onSave = { layers, bitmap ->
                         val safe = projectName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "Artwork" }
                         val file = File(context.filesDir, "$safe.psd")
-                        FileOutputStream(file).use { PsdCodec.writeFlattened(bitmap, it) }
+                        FileOutputStream(file).use { PsdCodec.writeLayers(layers, bitmap, it) }
                         recent = (listOf(projectName) + recent.filterNot { it == projectName }).take(12)
                         prefs.edit().putStringSet("recent_projects", recent.toSet()).apply()
                     }
@@ -210,12 +210,14 @@ private fun NewDocumentDialog(onDismiss: () -> Unit, onCreate: (String, Int, Int
 }
 
 @Composable
-private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () -> Unit, onSave: (Bitmap) -> Unit) {
+private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () -> Unit, onSave: (List<PsdLayer>, Bitmap) -> Unit) {
     var selectedTool by remember { mutableStateOf("Pen") }
     var selectedColor by remember { mutableIntStateOf(android.graphics.Color.BLACK) }
     var brushSize by remember { mutableFloatStateOf(7f) }
     var opacity by remember { mutableFloatStateOf(1f) }
-    var layerCount by remember { mutableIntStateOf(1) }
+    var layerStates by remember { mutableStateOf<List<LayerUiState>>(emptyList()) }
+    var renameLayerId by remember { mutableIntStateOf(-1) }
+    var renameLayerText by remember { mutableStateOf("") }
     var surface by remember { mutableStateOf<InkCanvasView?>(null) }
     var leftPanelVisible by remember { mutableStateOf(true) }
     var rightPanelVisible by remember { mutableStateOf(true) }
@@ -273,15 +275,15 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                         surface?.let { view ->
                             val snap = view.snapshot()
                             val target = currentSaveUri
-                            if (target != null) context.contentResolver.openOutputStream(target)?.use { PsdCodec.writeFlattened(snap, it) }
-                            else onSave(snap)
+                            if (target != null) context.contentResolver.openOutputStream(target)?.use { PsdCodec.writeLayers(view.layerData(), snap, it) }
+                            else onSave(view.layerData(), snap)
                             lastSavedBitmap = snap.copy(Bitmap.Config.ARGB_8888, false)
                             hasUnsavedChanges = false
                         }
                     },
                     onSaveAs = { uri ->
                         surface?.snapshot()?.let { snap ->
-                            context.contentResolver.openOutputStream(uri)?.use { PsdCodec.writeFlattened(snap, it) }
+                            context.contentResolver.openOutputStream(uri)?.use { PsdCodec.writeLayers(surface?.layerData() ?: emptyList(), snap, it) }
                             lastSavedBitmap = snap.copy(Bitmap.Config.ARGB_8888, false)
                             currentSaveUri = uri
                             hasUnsavedChanges = false
@@ -289,14 +291,14 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                         }
                     },
                     onSaveDuplicate = { uri ->
-                        surface?.snapshot()?.let { snap -> context.contentResolver.openOutputStream(uri)?.use { PsdCodec.writeFlattened(snap, it) } }
+                        surface?.let { view -> view.snapshot().let { snap -> context.contentResolver.openOutputStream(uri)?.use { PsdCodec.writeLayers(view.layerData(), snap, it) } } }
                     },
                     onRevert = { lastSavedBitmap?.let { surface?.replaceBitmap(it); hasUnsavedChanges = false } },
                     onExport = { uri, mime ->
                         surface?.snapshot()?.let { snap ->
                             context.contentResolver.openOutputStream(uri)?.use { output ->
                                 when (mime) {
-                                    "image/vnd.adobe.photoshop" -> PsdCodec.writeFlattened(snap, output)
+                                    "image/vnd.adobe.photoshop" -> PsdCodec.writeLayers(surface?.layerData() ?: emptyList(), snap, output)
                                     "image/tiff" -> PsdCodec.writeTiff(snap, output)
                                     "image/jpeg" -> snap.compress(Bitmap.CompressFormat.JPEG, 95, output)
                                     "image/webp" -> snap.compress(Bitmap.CompressFormat.WEBP, 95, output)
@@ -347,8 +349,9 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                                         "Toggle left tools" -> leftPanelVisible = !leftPanelVisible
                                         "Toggle right panel" -> rightPanelVisible = !rightPanelVisible
                                         "Reset workspace panels" -> { leftPanelVisible = true; rightPanelVisible = true }
-                                        "New layer", "Duplicate layer" -> layerCount++
-                                        "Delete layer" -> if (layerCount > 1) layerCount--
+                                        "New layer" -> surface?.addLayer()
+                                        "Duplicate layer" -> surface?.duplicateLayer()
+                                        "Delete layer" -> surface?.deleteLayer()
                                     }
                                     openMenu = ""
                                 })
@@ -363,7 +366,7 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                     modifier = Modifier.clickable { surface?.let { view ->
                         val snap = view.snapshot()
                         val target = currentSaveUri
-                        if (target != null) context.contentResolver.openOutputStream(target)?.use { PsdCodec.writeFlattened(snap, it) } else onSave(snap)
+                        if (target != null) context.contentResolver.openOutputStream(target)?.use { PsdCodec.writeLayers(view.layerData(), snap, it) } else onSave(view.layerData(), snap)
                         lastSavedBitmap = snap.copy(Bitmap.Config.ARGB_8888, false)
                         hasUnsavedChanges = false
                     } }.padding(7.dp))
@@ -396,6 +399,15 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                         TextButton(onClick = { showClosePrompt = false }) { Text("Cancel") }
                     }
                 }
+            )
+        }
+
+        if (renameLayerId >= 0) {
+            AlertDialog(onDismissRequest = { renameLayerId = -1 }, containerColor = Panel,
+                title = { Text("Rename layer", color = TextMain) },
+                text = { DarkField(renameLayerText, { renameLayerText = it }, "Layer name") },
+                confirmButton = { TextButton(onClick = { surface?.renameLayer(renameLayerId, renameLayerText); renameLayerId = -1 }) { Text("Rename", color = Accent) } },
+                dismissButton = { TextButton(onClick = { renameLayerId = -1 }) { Text("Cancel", color = TextMuted) } }
             )
         }
 
@@ -471,6 +483,7 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                 AndroidView(factory = { ctx -> InkCanvasView(ctx).also { view ->
                     surface = view
                     view.onContentChanged = { hasUnsavedChanges = true }
+                    view.onLayersChanged = { layerStates = it }
                     view.setBrush(selectedColor, brushSize, selectedTool == "Eraser")
                     lastSavedBitmap = view.snapshot()
                 } },
@@ -479,40 +492,54 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
             }
 
             if (rightPanelVisible) {
-                Column(Modifier.width(218.dp).fillMaxHeight().background(Panel).padding(11.dp)) {
+                Column(Modifier.width(238.dp).fillMaxHeight().background(Panel).padding(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Layers, null, tint = Accent, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(7.dp))
                         Text("Layers", color = TextMain, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         Spacer(Modifier.weight(1f))
-                        Text("+", color = Accent, fontSize = 22.sp, modifier = Modifier.clickable { layerCount++ }.padding(horizontal = 5.dp))
+                        Text("+", color = Accent, fontSize = 22.sp, modifier = Modifier.clickable { surface?.addLayer() }.padding(horizontal = 5.dp))
+                        Text("▣", color = TextMain, fontSize = 17.sp, modifier = Modifier.clickable { surface?.duplicateLayer() }.padding(horizontal = 4.dp))
+                        Text("−", color = TextMain, fontSize = 20.sp, modifier = Modifier.clickable { surface?.deleteLayer() }.padding(horizontal = 4.dp))
                     }
-                    Spacer(Modifier.height(10.dp))
-                    repeat(layerCount) { index ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)
-                            .background(if (index == layerCount - 1) Panel2 else Color.Transparent, RoundedCornerShape(6.dp))
-                            .padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("▧", color = Accent, fontSize = 14.sp)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Layer \${index + 1}", color = TextMain, fontSize = 11.sp)
-                            Spacer(Modifier.weight(1f))
-                            Text("◉", color = TextMuted, fontSize = 11.sp)
+                    Spacer(Modifier.height(8.dp))
+                    layerStates.forEachIndexed { index, layer ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 2.dp)
+                                .background(if (layer.selected) Color(0xFF45404F) else Panel2, RoundedCornerShape(6.dp))
+                                .clickable { surface?.selectLayer(layer.id) }
+                                .padding(horizontal = 7.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(if (layer.visible) "◉" else "○", color = if (layer.visible) Accent else TextMuted,
+                                fontSize = 14.sp, modifier = Modifier.clickable { surface?.toggleLayerVisibility(layer.id) })
+                            Spacer(Modifier.width(7.dp))
+                            Text(layer.name, color = if (layer.selected) Accent else TextMain, fontSize = 11.sp,
+                                maxLines = 1, modifier = Modifier.weight(1f).clickable {
+                                    renameLayerId = layer.id
+                                    renameLayerText = layer.name
+                                })
+                            Text("↑", color = TextMain, modifier = Modifier.clickable { surface?.moveLayer(layer.id, 1) }.padding(horizontal = 3.dp))
+                            Text("↓", color = TextMain, modifier = Modifier.clickable { surface?.moveLayer(layer.id, -1) }.padding(horizontal = 3.dp))
                         }
                     }
-                    Spacer(Modifier.height(14.dp))
+                    val activeLayer = layerStates.firstOrNull { it.selected }
+                    if (activeLayer != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(activeLayer.name, color = TextMain, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Layer opacity • ${(activeLayer.opacity * 100).toInt()}%", color = TextMuted, fontSize = 10.sp)
+                        Slider(value = activeLayer.opacity,
+                            onValueChange = { surface?.beginLayerOpacityEdit(); surface?.setLayerOpacity(activeLayer.id, it) },
+                            onValueChangeFinished = { surface?.endLayerOpacityEdit() }, valueRange = 0f..1f)
+                        Text("Tap a layer name to rename it", color = TextMuted, fontSize = 9.sp)
+                    }
+                    Spacer(Modifier.height(10.dp))
                     Divider(color = Panel2)
-                    Text("TOOL PROPERTIES", color = TextMuted, fontSize = 9.sp, letterSpacing = 1.sp, modifier = Modifier.padding(top = 12.dp, bottom = 8.dp))
-                    Text("Brush size  •  \${brushSize.toInt()} px", color = TextMain, fontSize = 11.sp)
+                    Text("TOOL PROPERTIES", color = TextMuted, fontSize = 9.sp, letterSpacing = 1.sp, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
+                    Text("Brush size • ${brushSize.toInt()} px", color = TextMain, fontSize = 11.sp)
                     Slider(value = brushSize, onValueChange = { brushSize = it; surface?.setBrush(selectedColor, it, selectedTool == "Eraser") }, valueRange = 1f..100f)
-                    Text("Opacity  •  \${(opacity * 100).toInt()}%", color = TextMain, fontSize = 11.sp)
+                    Text("Brush opacity • ${(opacity * 100).toInt()}%", color = TextMain, fontSize = 11.sp)
                     Slider(value = opacity, onValueChange = { opacity = it }, valueRange = 0f..1f)
-                    Text("Blend mode", color = TextMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
-                    Text("Normal", color = TextMain, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-                    Spacer(Modifier.height(12.dp))
-                    Divider(color = Panel2)
-                    Text("DOCUMENT", color = TextMuted, fontSize = 9.sp, letterSpacing = 1.sp, modifier = Modifier.padding(top = 12.dp))
-                    Text(name, color = TextMain, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
-                    Text("2048 × 2048 px", color = TextMuted, fontSize = 10.sp)
                 }
             }
         }
@@ -565,6 +592,7 @@ private class InkCanvasView(context: Context) : View(context) {
     private val redoStack = ArrayDeque<CanvasHistory>()
     private var nextLayerId = 1
     private var selectedLayerId = 1
+    private var opacityEditActive = false
     private var color = android.graphics.Color.BLACK
     private var size = 7f
     private var eraser = false
@@ -743,10 +771,19 @@ private class InkCanvasView(context: Context) : View(context) {
         invalidate()
     }
 
+    fun beginLayerOpacityEdit() {
+        if (!opacityEditActive) {
+            saveHistoryState()
+            opacityEditActive = true
+        }
+    }
+
+    fun endLayerOpacityEdit() { opacityEditActive = false }
+
     fun setLayerOpacity(id: Int, opacity: Float) {
         val layer = layers.firstOrNull { it.id == id } ?: return
         val value = opacity.coerceIn(0f, 1f)
-        if (kotlin.math.abs(layer.opacity - value) < 0.01f) return
+        if (kotlin.math.abs(layer.opacity - value) < 0.001f) return
         layer.opacity = value
         publishLayers()
         onContentChanged?.invoke()
@@ -801,7 +838,6 @@ private class InkCanvasView(context: Context) : View(context) {
 
     fun fillCanvas(fillColor: Int) {
         saveHistoryState()
-        val p = Paint().apply { color = fillColor; style = Paint.Style.FILL }
         NativeCanvas(activeLayer.bitmap).drawColor(fillColor)
         onContentChanged?.invoke()
         invalidate()
