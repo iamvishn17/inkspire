@@ -2,6 +2,7 @@ package com.inkspire.app
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas as NativeCanvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -100,10 +101,11 @@ private fun InkspireApp() {
                 else -> WorkspaceScreen(
                     name = projectName,
                     onBack = { screen = "home" },
+                    onNewDocument = { showCreate = true },
                     onSave = { bitmap ->
                         val safe = projectName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "Artwork" }
-                        val file = File(context.filesDir, "$safe.png")
-                        FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                        val file = File(context.filesDir, "$safe.psd")
+                        FileOutputStream(file).use { PsdCodec.writeFlattened(bitmap, it) }
                         recent = (listOf(projectName) + recent.filterNot { it == projectName }).take(12)
                         prefs.edit().putStringSet("recent_projects", recent.toSet()).apply()
                     }
@@ -254,7 +256,7 @@ private fun NewDocumentDialog(onDismiss: () -> Unit, onCreate: (String, Int, Int
 }
 
 @Composable
-private fun WorkspaceScreen(name: String, onBack: () -> Unit, onSave: (Bitmap) -> Unit) {
+private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () -> Unit, onSave: (Bitmap) -> Unit) {
     var selectedTool by remember { mutableStateOf("Pen") }
     var selectedColor by remember { mutableIntStateOf(android.graphics.Color.BLACK) }
     var brushSize by remember { mutableFloatStateOf(7f) }
@@ -265,12 +267,17 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onSave: (Bitmap) -
     var rightPanelVisible by remember { mutableStateOf(true) }
     var openMenu by remember { mutableStateOf("") }
     var showColorPalette by remember { mutableStateOf(false) }
+    var activeDocumentName by remember(name) { mutableStateOf(name) }
+    var lastSavedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var fileDialog by remember { mutableStateOf("") }
+    var pressureSensitivity by remember { mutableFloatStateOf(1f) }
+    val context = LocalContext.current
     val toolNames = listOf("Move", "Pen", "Pencil", "Brush", "Marker", "Airbrush", "Watercolor", "Eraser", "Selection", "Eyedropper", "Fill", "Text")
     val colors = listOf(android.graphics.Color.BLACK, android.graphics.Color.WHITE, android.graphics.Color.RED,
         android.graphics.Color.rgb(255, 145, 0), android.graphics.Color.YELLOW, android.graphics.Color.GREEN,
         android.graphics.Color.BLUE, android.graphics.Color.MAGENTA, android.graphics.Color.rgb(120, 80, 210), android.graphics.Color.GRAY)
     val menuItems = when (openMenu) {
-        "File" -> listOf("Save PNG", "Back to Home")
+        "File" -> emptyList()
         "Edit" -> listOf("Undo", "Redo")
         "View" -> listOf("Toggle left tools", "Toggle right panel", "Reset workspace panels")
         "Layer" -> listOf("New layer", "Duplicate layer", "Delete layer")
