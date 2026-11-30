@@ -1078,6 +1078,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         if (layers.any { it.id == id }) {
             selectedLayerId = id
             publishLayers()
+            onContentChanged?.invoke()
             invalidate()
         }
     }
@@ -1161,13 +1162,21 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         layers.forEach { it.tiles.release() }
         layers.clear()
         clearHistory()
+        val usedIds = mutableSetOf<Int>()
+        val idMap = mutableMapOf<String, Int>()
+        nextLayerId = 1
         document.layers.forEach { source ->
-            val id = source.id.toIntOrNull() ?: nextLayerId++
+            val parsedId = source.id.toIntOrNull()?.takeIf { it > 0 && it !in usedIds }
+            val id = parsedId ?: run {
+                while (nextLayerId in usedIds) nextLayerId++
+                nextLayerId
+            }
+            usedIds.add(id)
             nextLayerId = maxOf(nextLayerId, id + 1)
+            idMap[source.id] = id
             layers.add(CanvasLayer(id, source.name, source.tiles, source.visible, source.opacity, source.blendMode, source.locked))
         }
-        selectedLayerId = document.selectedLayerId?.toIntOrNull()
-            ?.takeIf { id -> layers.any { it.id == id } } ?: layers.last().id
+        selectedLayerId = document.selectedLayerId?.let { idMap[it] } ?: layers.last().id
         zoom = 1f
         offsetX = 0f
         offsetY = 0f
@@ -1283,7 +1292,6 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
 
     fun rotateCanvas90() {
         saveHistoryState()
-        val oldWidth = documentWidth
         val oldHeight = documentHeight
         layers.forEach { layer ->
             val transformed = layer.tiles.transformed(TileTransform.ROTATE_CW)
