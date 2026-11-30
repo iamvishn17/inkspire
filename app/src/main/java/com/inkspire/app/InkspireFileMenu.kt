@@ -155,6 +155,15 @@ internal fun InkspireFileMenu(
                                 }
                             )
                         }
+                        HorizontalDivider(color = Color(0xFF45484E))
+                        DropdownMenuItem(
+                            text = { Text("Clear Recent", color = Color(0xFFE8E8EA), fontSize = 12.sp) },
+                            onClick = {
+                                prefs.edit().remove("recent_opened").apply()
+                                recent = emptyList()
+                                submenu = ""
+                            }
+                        )
                     }
                 }
             }
@@ -185,7 +194,7 @@ internal fun InkspireFileMenu(
                     ExportMenuItem("Export as WebP…", "image/webp", "webp", documentName) { mime, name -> exportMime = mime; exportLauncher.launch(name) }
                     ExportMenuItem("Export as TIFF…", "image/tiff", "tiff", documentName) { mime, name -> exportMime = mime; exportLauncher.launch(name) }
                     ExportMenuItem("Export as PSD…", "image/vnd.adobe.photoshop", "psd", documentName) { mime, name -> exportMime = mime; exportLauncher.launch(name) }
-                    ExportMenuItem("Export Current Layer…", "image/png", "png", documentName + "-layer") { mime, name -> exportMime = mime; exportLauncher.launch(name) }
+                    ExportMenuItem("Export Current Layer…", "application/x-inkspire-current-layer-png", "png", documentName + "-layer") { mime, name -> exportMime = mime; exportLauncher.launch(name) }
                 }
             }
             Box {
