@@ -270,6 +270,40 @@ private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, c
     var fileDialog by remember { mutableStateOf("") }
     var pressureSensitivity by remember { mutableFloatStateOf(1f) }
     val context = LocalContext.current
+    val autosaveStore = remember(context) { InkAutosaveStore(File(context.filesDir, "inkspire-recovery")) }
+    val autosaveExecutor = remember { java.util.concurrent.Executors.newSingleThreadExecutor() }
+    val autosaveHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    var pendingRecovery by remember { mutableStateOf(autosaveStore.recoverableDocuments().firstOrNull()) }
+    val autosaveTask = remember {
+        Runnable {
+            val view = surface
+            if (view != null) {
+                val copiedLayers = view.layerData().map { layer ->
+                    InkDocumentFormat.Layer(
+                        id = "recovery-${layer.name.hashCode()}",
+                        name = layer.name,
+                        visible = layer.visible,
+                        opacity = layer.opacity,
+                        bitmap = layer.bitmap.copy(Bitmap.Config.ARGB_8888, false)
+                    )
+                }
+                val recoveryDocument = InkDocumentFormat.Document(
+                    InkDocumentFormat.Metadata(activeDocumentName, view.canvasWidth(), view.canvasHeight(), activeDpi, activeUnit),
+                    copiedLayers
+                )
+                autosaveExecutor.execute {
+                    runCatching { autosaveStore.save(recoveryDocument) }
+                    copiedLayers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
+                }
+            }
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            autosaveHandler.removeCallbacks(autosaveTask)
+            autosaveExecutor.shutdown()
+        }
+    }
     val toolNames = listOf("Move", "Pen", "Pencil", "Brush", "Marker", "Airbrush", "Watercolor", "Eraser", "Selection", "Eyedropper", "Fill", "Text")
     val colors = listOf(android.graphics.Color.BLACK, android.graphics.Color.WHITE, android.graphics.Color.RED,
         android.graphics.Color.rgb(255, 145, 0), android.graphics.Color.YELLOW, android.graphics.Color.GREEN,
@@ -535,7 +569,11 @@ private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, c
             Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFF37393D)).padding(10.dp), contentAlignment = Alignment.Center) {
                 AndroidView(factory = { ctx -> InkCanvasView(ctx, canvasWidth, canvasHeight).also { view ->
                     surface = view
-                    view.onContentChanged = { hasUnsavedChanges = true }
+                    view.onContentChanged = {
+                        hasUnsavedChanges = true
+                        autosaveHandler.removeCallbacks(autosaveTask)
+                        autosaveHandler.postDelayed(autosaveTask, 1800L)
+                    }
                     view.onLayersChanged = { layerStates = it }
                     view.syncLayersUi()
                     view.setBrush(selectedColor, brushSize, selectedTool == "Eraser")
