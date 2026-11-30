@@ -770,7 +770,12 @@ private data class CanvasHistoryLayer(
     val opacity: Float
 )
 
-private data class CanvasHistory(val layers: List<CanvasHistoryLayer>, val selectedId: Int)
+private data class CanvasHistory(
+    val layers: List<CanvasHistoryLayer>? = null,
+    val selectedId: Int,
+    val tileLayerId: Int? = null,
+    val tileDelta: TileDelta? = null
+)
 
 private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: Int = 3000) : View(context) {
     private var documentWidth = initialWidth.coerceAtLeast(1)
@@ -811,6 +816,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     private var lastFingerY = 0f
     private var lastPinchDistance = 0f
     private var drawing = false
+    private var activeStrokeEdit: TileEditTransaction? = null
     private var pinching = false
     private val activeLayer: CanvasLayer
         get() = layers.first { it.id == selectedLayerId }
@@ -887,13 +893,15 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     }
 
     private fun recycleHistory(history: CanvasHistory) {
-        history.layers.forEach { it.tiles.release() }
+        history.layers?.forEach { it.tiles.release() }
+        history.tileDelta?.release()
     }
 
     private fun restoreHistory(history: CanvasHistory) {
+        val snapshot = history.layers ?: return
         layers.forEach { it.tiles.release() }
         layers.clear()
-        history.layers.forEach { layers.add(CanvasLayer(it.id, it.name, it.tiles, it.visible, it.opacity)) }
+        snapshot.forEach { layers.add(CanvasLayer(it.id, it.name, it.tiles, it.visible, it.opacity)) }
         selectedLayerId = history.selectedId.takeIf { id -> layers.any { it.id == id } } ?: layers.last().id
         nextLayerId = maxOf(nextLayerId, (layers.maxOfOrNull { it.id } ?: 0) + 1)
         publishLayers()
@@ -901,22 +909,53 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         invalidate()
     }
 
-    fun undo() {
-        if (undoStack.isEmpty()) return
-        redoStack.addLast(CanvasHistory(
+    private fun snapshotHistory(): CanvasHistory =
+        CanvasHistory(
             layers.map { CanvasHistoryLayer(it.id, it.name, it.tiles.deepCopy(), it.visible, it.opacity) },
             selectedLayerId
-        ))
-        restoreHistory(undoStack.removeLast())
+        )
+
+    private fun pushStrokeHistory(layerId: Int, delta: TileDelta) {
+        if (delta.before.isEmpty()) {
+            delta.release()
+            return
+        }
+        redoStack.forEach { recycleHistory(it) }
+        redoStack.clear()
+        undoStack.addLast(CanvasHistory(selectedId = selectedLayerId, tileLayerId = layerId, tileDelta = delta))
+        while (undoStack.size > 20) recycleHistory(undoStack.removeFirst())
+    }
+
+    fun undo() {
+        if (undoStack.isEmpty()) return
+        val history = undoStack.removeLast()
+        val delta = history.tileDelta
+        if (delta != null && history.tileLayerId != null) {
+            layers.firstOrNull { it.id == history.tileLayerId }?.tiles?.applyDelta(delta, useAfter = false)
+            redoStack.addLast(history)
+            publishLayers()
+            onContentChanged?.invoke()
+            invalidate()
+        } else {
+            redoStack.addLast(snapshotHistory())
+            restoreHistory(history)
+        }
     }
 
     fun redo() {
         if (redoStack.isEmpty()) return
-        undoStack.addLast(CanvasHistory(
-            layers.map { CanvasHistoryLayer(it.id, it.name, it.tiles.deepCopy(), it.visible, it.opacity) },
-            selectedLayerId
-        ))
-        restoreHistory(redoStack.removeLast())
+        val history = redoStack.removeLast()
+        val delta = history.tileDelta
+        if (delta != null && history.tileLayerId != null) {
+            layers.firstOrNull { it.id == history.tileLayerId }?.tiles?.applyDelta(delta, useAfter = true)
+            undoStack.addLast(history)
+            publishLayers()
+            onContentChanged?.invoke()
+            invalidate()
+        } else {
+            undoStack.addLast(snapshotHistory())
+            restoreHistory(history)
+        }
     }
 
     private fun clearHistory() {
@@ -1207,7 +1246,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     private fun beginStroke(event: MotionEvent) {
         val x = documentX(event.x)
         val y = documentY(event.y)
-        saveHistoryState()
+        activeStrokeEdit = activeLayer.tiles.beginEdit()
         paint.color = color
         paint.strokeWidth = size * max(0.15f, event.pressure) * pressureSensitivity
         paint.xfermode = if (eraser) android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR) else null
@@ -1231,7 +1270,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         path.reset()
         path.moveTo(lastMidX, lastMidY)
         path.quadTo(lastX, lastY, midX, midY)
-        activeLayer.tiles.drawPath(path, paint)
+        activeLayer.tiles.drawPath(path, paint, activeStrokeEdit)
         lastX = x
         lastY = y
         lastMidX = midX
@@ -1244,9 +1283,12 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
             path.reset()
             path.moveTo(lastMidX, lastMidY)
             path.lineTo(lastX, lastY)
-            activeLayer.tiles.drawPath(path, paint)
+            activeLayer.tiles.drawPath(path, paint, activeStrokeEdit)
         }
         paint.xfermode = null
+        val edit = activeStrokeEdit
+        activeStrokeEdit = null
+        if (edit != null) pushStrokeHistory(selectedLayerId, activeLayer.tiles.finishEdit(edit))
         drawing = false
         parent?.requestDisallowInterceptTouchEvent(false)
         onContentChanged?.invoke()
