@@ -708,7 +708,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                             Text(if (layer.visible) "◉" else "○", color = if (layer.visible) Accent else TextMuted,
                                 fontSize = 14.sp, modifier = Modifier.clickable { surface?.toggleLayerVisibility(layer.id) })
                             Spacer(Modifier.width(7.dp))
-                            Text(if (layer.locked) "🔒" else "", color = TextMuted, fontSize = 10.sp, modifier = Modifier.clickable { surface?.toggleLayerLock(layer.id) }.padding(end = 4.dp))
+                            Text(if (layer.locked) "🔒" else "🔓", color = TextMuted, fontSize = 10.sp, modifier = Modifier.clickable { surface?.toggleLayerLock(layer.id) }.padding(end = 4.dp))
                             Text(layer.name, color = if (layer.selected) Accent else TextMain, fontSize = 11.sp,
                                 maxLines = 1, modifier = Modifier.weight(1f).clickable {
                                     surface?.selectLayer(layer.id)
