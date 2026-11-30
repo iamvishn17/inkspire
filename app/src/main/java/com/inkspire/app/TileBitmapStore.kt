@@ -25,6 +25,8 @@ internal class TileDelta internal constructor(
 internal class TileEditTransaction internal constructor() {
     internal val before = LinkedHashMap<Long, Bitmap?>()
     internal var completed = false
+    internal var historyDisabled = false
+    internal var snapshotBytes = 0L
 }
 
 /**
@@ -135,9 +137,18 @@ internal class TileBitmapStore(
     fun beginEdit(): TileEditTransaction = TileEditTransaction()
 
     private fun captureBefore(edit: TileEditTransaction, tileKey: Long) {
-        if (!edit.before.containsKey(tileKey)) {
-            edit.before[tileKey] = tileAt(tileKey)?.copy(Bitmap.Config.ARGB_8888, false)
+        if (edit.historyDisabled || edit.before.containsKey(tileKey)) return
+        val copy = tileAt(tileKey)?.copy(Bitmap.Config.ARGB_8888, false)
+        edit.snapshotBytes += copy?.allocationByteCount?.toLong() ?: 0L
+        if (edit.snapshotBytes > MAX_EDIT_UNDO_BYTES) {
+            edit.before.values.forEach { if (it != null && !it.isRecycled) it.recycle() }
+            edit.before.clear()
+            edit.snapshotBytes = 0L
+            edit.historyDisabled = true
+            if (copy != null && !copy.isRecycled) copy.recycle()
+            return
         }
+        edit.before[tileKey] = copy
     }
 
     fun beginFullEdit(includeEmptyTiles: Boolean = false): TileEditTransaction {
@@ -155,7 +166,9 @@ internal class TileBitmapStore(
     fun finishEdit(edit: TileEditTransaction): TileDelta {
         check(!edit.completed)
         edit.completed = true
+        if (edit.historyDisabled) return TileDelta(emptyMap(), emptyMap())
         val after = LinkedHashMap<Long, Bitmap?>()
+        var afterBytes = edit.snapshotBytes
         edit.before.keys.forEach { k ->
             val current = tileAt(k)
             if (current != null && isTransparent(current)) {
@@ -163,7 +176,15 @@ internal class TileBitmapStore(
                 compressedTiles.remove(k)
                 current.recycle()
             }
-            after[k] = tileAt(k)?.copy(Bitmap.Config.ARGB_8888, false)
+            val afterCopy = tileAt(k)?.copy(Bitmap.Config.ARGB_8888, false)
+            afterBytes += afterCopy?.allocationByteCount?.toLong() ?: 0L
+            if (afterBytes > MAX_EDIT_UNDO_BYTES) {
+                edit.before.values.forEach { if (it != null && !it.isRecycled) it.recycle() }
+                after.values.forEach { if (it != null && !it.isRecycled) it.recycle() }
+                afterCopy?.recycle()
+                return TileDelta(emptyMap(), emptyMap())
+            }
+            after[k] = afterCopy
         }
         val changedBefore = LinkedHashMap<Long, Bitmap?>()
         val changedAfter = LinkedHashMap<Long, Bitmap?>()
@@ -330,6 +351,8 @@ internal class TileBitmapStore(
     }
 
     companion object {
+        private const val MAX_EDIT_UNDO_BYTES = 32L * 1024L * 1024L
+
         fun fromBitmap(source: Bitmap, tileSize: Int = InkDocumentFormat.TILE_SIZE): TileBitmapStore {
             val store = TileBitmapStore(source.width, source.height, tileSize)
             val columns = ceil(source.width / tileSize.toDouble()).toInt()
