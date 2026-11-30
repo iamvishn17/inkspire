@@ -15,6 +15,15 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusable
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +58,7 @@ internal fun InkspireFileMenu(
     var showFontManager by remember { mutableStateOf(false) }
     var fontUris by remember { mutableStateOf(prefs.getStringSet("font_uris", emptySet())?.toList() ?: emptyList()) }
     var recent by remember { mutableStateOf(readRecent(prefs)) }
+    val focusRequester = remember { FocusRequester() }
 
     val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -94,13 +104,23 @@ internal fun InkspireFileMenu(
         }
     }
 
-    Box {
+    Box(Modifier.focusRequester(focusRequester).focusable().onPreviewKeyEvent { event ->
+        if (event.type == KeyEventType.KeyDown && event.isCtrlPressed) {
+            when (event.key) {
+                Key.S -> { onSave(); true }
+                Key.O -> { openLauncher.launch(arrayOf("*/*")); true }
+                Key.N -> { onNew(); true }
+                Key.W -> { onClose(); true }
+                else -> false
+            }
+        } else false
+    }) {
         Text(
             "File",
             color = if (expanded) Color(0xFFB6A0FF) else Color(0xFFE8E8EA),
             fontSize = 13.sp,
             fontWeight = if (expanded) FontWeight.SemiBold else FontWeight.Normal,
-            modifier = Modifier.clickable { expanded = true; submenu = "" }.padding(horizontal = 10.dp, vertical = 15.dp)
+            modifier = Modifier.clickable { focusRequester.requestFocus(); expanded = true; submenu = "" }.padding(horizontal = 10.dp, vertical = 15.dp)
         )
         DropdownMenu(
             expanded = expanded,
