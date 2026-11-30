@@ -708,6 +708,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                             Text(if (layer.visible) "◉" else "○", color = if (layer.visible) Accent else TextMuted,
                                 fontSize = 14.sp, modifier = Modifier.clickable { surface?.toggleLayerVisibility(layer.id) })
                             Spacer(Modifier.width(7.dp))
+                            Text(if (layer.locked) "🔒" else "", color = TextMuted, fontSize = 10.sp, modifier = Modifier.clickable { surface?.toggleLayerLock(layer.id) }.padding(end = 4.dp))
                             Text(layer.name, color = if (layer.selected) Accent else TextMain, fontSize = 11.sp,
                                 maxLines = 1, modifier = Modifier.weight(1f).clickable {
                                     surface?.selectLayer(layer.id)
@@ -723,6 +724,23 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                         Spacer(Modifier.height(8.dp))
                         Text(activeLayer.name, color = TextMain, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         Text("Layer opacity • ${(activeLayer.opacity * 100).toInt()}%", color = TextMuted, fontSize = 10.sp)
+                        var blendMenuExpanded by remember(activeLayer.id) { mutableStateOf(false) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Blend", color = TextMuted, fontSize = 10.sp)
+                            Spacer(Modifier.width(8.dp))
+                            Box {
+                                Text(activeLayer.blendMode.replaceFirstChar { it.uppercase() } + " ▾", color = TextMain, fontSize = 10.sp,
+                                    modifier = Modifier.clickable { blendMenuExpanded = true }.padding(5.dp))
+                                DropdownMenu(expanded = blendMenuExpanded, onDismissRequest = { blendMenuExpanded = false }) {
+                                    listOf("normal", "multiply", "screen", "overlay", "darken", "lighten", "add").forEach { mode ->
+                                        DropdownMenuItem(text = { Text(mode.replaceFirstChar { it.uppercase() }) }, onClick = {
+                                            surface?.setLayerBlendMode(activeLayer.id, mode)
+                                            blendMenuExpanded = false
+                                        })
+                                    }
+                                }
+                            }
+                        }
                         Slider(value = activeLayer.opacity,
                             onValueChange = { surface?.beginLayerOpacityEdit(); surface?.setLayerOpacity(activeLayer.id, it) },
                             onValueChangeFinished = { surface?.endLayerOpacityEdit() }, valueRange = 0f..1f)
@@ -746,7 +764,9 @@ internal data class LayerUiState(
     val name: String,
     val visible: Boolean,
     val opacity: Float,
-    val selected: Boolean
+    val selected: Boolean,
+    val locked: Boolean = false,
+    val blendMode: String = "normal"
 )
 
 private data class CanvasLayer(
@@ -754,7 +774,9 @@ private data class CanvasLayer(
     var name: String,
     var tiles: TileBitmapStore,
     var visible: Boolean = true,
-    var opacity: Float = 1f
+    var opacity: Float = 1f,
+    var blendMode: String = "normal",
+    var locked: Boolean = false
 ) {
     constructor(id: Int, name: String, bitmap: Bitmap, visible: Boolean = true, opacity: Float = 1f) :
         this(id, name, TileBitmapStore.fromBitmap(bitmap), visible, opacity) {
@@ -767,7 +789,9 @@ private data class CanvasHistoryLayer(
     val name: String,
     val tiles: TileBitmapStore,
     val visible: Boolean,
-    val opacity: Float
+    val opacity: Float,
+    val blendMode: String = "normal",
+    val locked: Boolean = false
 )
 
 private data class CanvasHistory(
@@ -848,15 +872,29 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
 
     fun setPressureSensitivity(value: Float) { pressureSensitivity = value.coerceIn(0.1f, 2f) }
 
+    private fun applyLayerPaint(layer: CanvasLayer) {
+        bitmapPaint.alpha = (layer.opacity * 255f).toInt().coerceIn(0, 255)
+        bitmapPaint.xfermode = when (layer.blendMode) {
+            "multiply" -> android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.MULTIPLY)
+            "screen" -> android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SCREEN)
+            "overlay" -> android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.OVERLAY)
+            "darken" -> android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DARKEN)
+            "lighten" -> android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.LIGHTEN)
+            "add" -> android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.ADD)
+            else -> null
+        }
+    }
+
     private fun makeComposite(): Bitmap {
         val result = Bitmap.createBitmap(documentWidth, documentHeight, Bitmap.Config.ARGB_8888)
         val target = NativeCanvas(result)
         for (layer in layers) {
             if (!layer.visible || layer.opacity <= 0f) continue
-            bitmapPaint.alpha = (layer.opacity * 255f).toInt().coerceIn(0, 255)
+            applyLayerPaint(layer)
             layer.tiles.drawTo(target, paint = bitmapPaint)
         }
         bitmapPaint.alpha = 255
+        bitmapPaint.xfermode = null
         return result
     }
 
@@ -871,6 +909,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
             layers.map { layer ->
                 InkDocumentFormat.TiledLayer(
                     layer.id.toString(), layer.name, layer.visible, layer.opacity,
+                    blendMode = layer.blendMode, locked = layer.locked,
                     tiles = if (copyTiles) layer.tiles.deepCopy() else layer.tiles
                 )
             },
@@ -881,13 +920,13 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
 
     private fun publishLayers() {
         onLayersChanged?.invoke(layers.map {
-            LayerUiState(it.id, it.name, it.visible, it.opacity, it.id == selectedLayerId)
+            LayerUiState(it.id, it.name, it.visible, it.opacity, it.id == selectedLayerId, it.locked, it.blendMode)
         })
     }
 
     private fun saveHistoryState() {
         val copy = CanvasHistory(
-            layers.map { CanvasHistoryLayer(it.id, it.name, it.tiles.deepCopy(), it.visible, it.opacity) },
+            layers.map { CanvasHistoryLayer(it.id, it.name, it.tiles.deepCopy(), it.visible, it.opacity, it.blendMode, it.locked) },
             selectedLayerId
         )
         if (copy.memoryBytes <= maxHistoryBytes) {
@@ -918,7 +957,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         val snapshot = history.layers ?: return
         layers.forEach { it.tiles.release() }
         layers.clear()
-        snapshot.forEach { layers.add(CanvasLayer(it.id, it.name, it.tiles, it.visible, it.opacity)) }
+        snapshot.forEach { layers.add(CanvasLayer(it.id, it.name, it.tiles, it.visible, it.opacity, it.blendMode, it.locked)) }
         selectedLayerId = history.selectedId.takeIf { id -> layers.any { it.id == id } } ?: layers.last().id
         nextLayerId = maxOf(nextLayerId, (layers.maxOfOrNull { it.id } ?: 0) + 1)
         publishLayers()
@@ -1042,6 +1081,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
 
     fun renameLayer(id: Int, name: String) {
         val layer = layers.firstOrNull { it.id == id } ?: return
+        if (layer.locked) return
         val clean = name.trim().take(80)
         if (clean.isBlank() || clean == layer.name) return
         saveHistoryState()
@@ -1059,6 +1099,26 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         invalidate()
     }
 
+    fun toggleLayerLock(id: Int) {
+        val layer = layers.firstOrNull { it.id == id } ?: return
+        saveHistoryState()
+        layer.locked = !layer.locked
+        publishLayers()
+        onContentChanged?.invoke()
+    }
+
+    fun setLayerBlendMode(id: Int, mode: String) {
+        val allowed = setOf("normal", "multiply", "screen", "overlay", "darken", "lighten", "add")
+        val layer = layers.firstOrNull { it.id == id } ?: return
+        val normalized = mode.lowercase()
+        if (normalized !in allowed || layer.blendMode == normalized) return
+        saveHistoryState()
+        layer.blendMode = normalized
+        publishLayers()
+        onContentChanged?.invoke()
+        invalidate()
+    }
+
     fun beginLayerOpacityEdit() {
         if (!opacityEditActive) {
             saveHistoryState()
@@ -1070,6 +1130,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
 
     fun setLayerOpacity(id: Int, opacity: Float) {
         val layer = layers.firstOrNull { it.id == id } ?: return
+        if (layer.locked) return
         val value = opacity.coerceIn(0f, 1f)
         if (kotlin.math.abs(layer.opacity - value) < 0.001f) return
         layer.opacity = value
@@ -1100,7 +1161,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         document.layers.forEach { source ->
             val id = source.id.toIntOrNull() ?: nextLayerId++
             nextLayerId = maxOf(nextLayerId, id + 1)
-            layers.add(CanvasLayer(id, source.name, source.tiles, source.visible, source.opacity))
+            layers.add(CanvasLayer(id, source.name, source.tiles, source.visible, source.opacity, source.blendMode, source.locked))
         }
         selectedLayerId = document.selectedLayerId?.toIntOrNull()
             ?.takeIf { id -> layers.any { it.id == id } } ?: layers.last().id
@@ -1245,7 +1306,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         target.drawRect(0f, 0f, documentWidth.toFloat(), documentHeight.toFloat(), paper)
         for (layer in layers) {
             if (!layer.visible || layer.opacity <= 0f) continue
-            bitmapPaint.alpha = (layer.opacity * 255f).toInt().coerceIn(0, 255)
+            applyLayerPaint(layer)
             val visible = android.graphics.RectF(
                 documentX(0f).coerceAtLeast(0f),
                 documentY(0f).coerceAtLeast(0f),
@@ -1255,10 +1316,12 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
             layer.tiles.drawTo(target, visible, bitmapPaint)
         }
         bitmapPaint.alpha = 255
+        bitmapPaint.xfermode = null
         target.restore()
     }
 
     private fun beginStroke(event: MotionEvent) {
+        if (activeLayer.locked) return
         val x = documentX(event.x)
         val y = documentY(event.y)
         activeStrokeEdit = activeLayer.tiles.beginEdit()
