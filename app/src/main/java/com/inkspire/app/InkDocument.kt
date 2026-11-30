@@ -152,7 +152,7 @@ internal object InkDocumentFormat {
         val layerJson = root.getJSONArray("layers")
         require(layerJson.length() in 1..2000)
         require(metadata.width in 1..MAX_DIMENSION && metadata.height in 1..MAX_DIMENSION)
-        require(metadata.width.toLong() * metadata.height.toLong() * layers.size.toLong() <= MAX_PIXELS)
+        require(metadata.width.toLong() * metadata.height.toLong() * layerJson.length().toLong() <= MAX_PIXELS)
         require(metadata.tileSize == TILE_SIZE)
         val layers = ArrayList<Layer>(layerJson.length())
         try {
