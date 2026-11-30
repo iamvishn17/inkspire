@@ -334,69 +334,201 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onSave: (Bitmap) -
 }
 
 private class InkCanvasView(context: Context) : View(context) {
+    private val documentSize = 2048f
     private val bitmap = Bitmap.createBitmap(2048, 2048, Bitmap.Config.ARGB_8888)
     private val canvas = NativeCanvas(bitmap)
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
+        isAntiAlias = true
+        isDither = true
+    }
+    private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG).apply {
+        isFilterBitmap = true
+        isAntiAlias = true
+        isDither = true
     }
     private val path = Path()
     private val undoStack = ArrayDeque<Bitmap>()
     private var color = android.graphics.Color.BLACK
     private var size = 7f
     private var eraser = false
+    private var zoom = 1f
+    private var offsetX = 0f
+    private var offsetY = 0f
+    private var lastX = 0f
+    private var lastY = 0f
+    private var lastMidX = 0f
+    private var lastMidY = 0f
+    private var lastFingerX = 0f
+    private var lastFingerY = 0f
+    private var lastPinchDistance = 0f
+    private var drawing = false
+    private var pinching = false
 
-    fun setBrush(c: Int, s: Float, e: Boolean) { color = c; size = s; eraser = e; invalidate() }
+    private fun fitScale(): Float =
+        (minOf(width / documentSize, height / documentSize) * 0.88f).coerceAtLeast(0.01f)
+
+    private fun documentX(screenX: Float): Float =
+        documentSize / 2f + (screenX - width / 2f - offsetX) / (fitScale() * zoom)
+
+    private fun documentY(screenY: Float): Float =
+        documentSize / 2f + (screenY - height / 2f - offsetY) / (fitScale() * zoom)
+
+    fun setBrush(c: Int, s: Float, e: Boolean) {
+        color = c
+        size = s
+        eraser = e
+        invalidate()
+    }
+
     fun snapshot(): Bitmap = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+
     fun undo() {
         if (undoStack.isNotEmpty()) {
             val previous = undoStack.removeLast()
             canvas.drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
             canvas.drawBitmap(previous, 0f, 0f, null)
+            previous.recycle()
             invalidate()
         }
     }
+
     override fun onDraw(target: NativeCanvas) {
         super.onDraw(target)
-        target.drawColor(android.graphics.Color.WHITE)
-        val scale = minOf(width / 2048f, height / 2048f)
-        val left = (width - 2048f * scale) / 2f
-        val top = (height - 2048f * scale) / 2f
+        target.drawColor(android.graphics.Color.rgb(55, 57, 61))
+        val scale = fitScale() * zoom
         target.save()
-        target.translate(left, top)
+        target.translate(width / 2f + offsetX, height / 2f + offsetY)
         target.scale(scale, scale)
-        target.drawBitmap(bitmap, 0f, 0f, null)
+        target.translate(-documentSize / 2f, -documentSize / 2f)
+        val paper = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
+        target.drawRect(0f, 0f, documentSize, documentSize, paper)
+        target.drawBitmap(bitmap, 0f, 0f, bitmapPaint)
         target.restore()
     }
+
+    private fun beginStroke(event: MotionEvent) {
+        val x = documentX(event.x)
+        val y = documentY(event.y)
+        undoStack.addLast(bitmap.copy(Bitmap.Config.ARGB_8888, false))
+        while (undoStack.size > 20) undoStack.removeFirst().recycle()
+        paint.color = if (eraser) android.graphics.Color.WHITE else color
+        paint.strokeWidth = size * max(0.15f, event.pressure)
+        path.reset()
+        path.moveTo(x, y)
+        lastX = x
+        lastY = y
+        lastMidX = x
+        lastMidY = y
+        drawing = true
+        parent?.requestDisallowInterceptTouchEvent(true)
+    }
+
+    private fun continueStroke(event: MotionEvent) {
+        if (!drawing) return
+        val x = documentX(event.x)
+        val y = documentY(event.y)
+        paint.strokeWidth = size * max(0.15f, event.pressure)
+        val midX = (lastX + x) / 2f
+        val midY = (lastY + y) / 2f
+        path.reset()
+        path.moveTo(lastMidX, lastMidY)
+        path.quadTo(lastX, lastY, midX, midY)
+        canvas.drawPath(path, paint)
+        lastX = x
+        lastY = y
+        lastMidX = midX
+        lastMidY = midY
+        invalidate()
+    }
+
+    private fun finishStroke() {
+        if (drawing) {
+            path.reset()
+            path.moveTo(lastMidX, lastMidY)
+            path.lineTo(lastX, lastY)
+            canvas.drawPath(path, paint)
+        }
+        drawing = false
+        parent?.requestDisallowInterceptTouchEvent(false)
+        invalidate()
+    }
+
+    private fun distance(event: MotionEvent): Float {
+        val dx = event.getX(1) - event.getX(0)
+        val dy = event.getY(1) - event.getY(0)
+        return kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        val scale = minOf(width / 2048f, height / 2048f)
-        if (scale <= 0f) return true
-        val x = (event.x - (width - 2048f * scale) / 2f) / scale
-        val y = (event.y - (height - 2048f * scale) / 2f) / scale
+        val toolType = event.getToolType(event.actionIndex.coerceIn(0, event.pointerCount - 1))
+        val isStylus = toolType == MotionEvent.TOOL_TYPE_STYLUS ||
+            toolType == MotionEvent.TOOL_TYPE_ERASER
+
+        if (isStylus || (drawing && event.pointerCount == 1)) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> beginStroke(event)
+                MotionEvent.ACTION_MOVE -> continueStroke(event)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> finishStroke()
+            }
+            return true
+        }
+
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS || event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER) {
-                    undoStack.addLast(bitmap.copy(Bitmap.Config.ARGB_8888, false))
-                    while (undoStack.size > 20) undoStack.removeFirst().recycle()
-                    paint.color = if (eraser) android.graphics.Color.WHITE else color
-                    path.reset()
-                    path.moveTo(x, y)
-                    paint.strokeWidth = size * max(0.15f, event.pressure)
-                    parent?.requestDisallowInterceptTouchEvent(true)
-                    invalidate()
+                pinching = false
+                lastFingerX = event.x
+                lastFingerY = event.y
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (event.pointerCount >= 2) {
+                    pinching = true
+                    lastPinchDistance = distance(event)
                 }
             }
             MotionEvent.ACTION_MOVE -> {
-                val pressure = max(0.15f, event.pressure)
-                paint.strokeWidth = size * pressure
-                path.lineTo(x, y)
-                canvas.drawPath(path, paint)
-                path.reset()
-                path.moveTo(x, y)
+                if (event.pointerCount >= 2) {
+                    val midX = (event.getX(0) + event.getX(1)) / 2f
+                    val midY = (event.getY(0) + event.getY(1)) / 2f
+                    val newDistance = distance(event)
+                    if (!pinching) {
+                        pinching = true
+                        lastPinchDistance = newDistance
+                    } else {
+                        val oldZoom = zoom
+                        val factor = newDistance / lastPinchDistance
+                        val newZoom = (zoom * factor).coerceIn(0.2f, 8f)
+                        val docX = documentSize / 2f + (midX - width / 2f - offsetX) / (fitScale() * oldZoom)
+                        val docY = documentSize / 2f + (midY - height / 2f - offsetY) / (fitScale() * oldZoom)
+                        zoom = newZoom
+                        offsetX = midX - width / 2f - (docX - documentSize / 2f) * fitScale() * zoom
+                        offsetY = midY - height / 2f - (docY - documentSize / 2f) * fitScale() * zoom
+                        lastPinchDistance = newDistance
+                    }
+                    lastFingerX = midX
+                    lastFingerY = midY
+                } else if (!pinching) {
+                    offsetX += event.x - lastFingerX
+                    offsetY += event.y - lastFingerY
+                    lastFingerX = event.x
+                    lastFingerY = event.y
+                }
                 invalidate()
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> parent?.requestDisallowInterceptTouchEvent(false)
+            MotionEvent.ACTION_POINTER_UP -> {
+                pinching = false
+                val remaining = if (event.actionIndex == 0) 1 else 0
+                if (event.pointerCount > 1) {
+                    lastFingerX = event.getX(remaining)
+                    lastFingerY = event.getY(remaining)
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                pinching = false
+                parent?.requestDisallowInterceptTouchEvent(false)
+            }
         }
         return true
     }
