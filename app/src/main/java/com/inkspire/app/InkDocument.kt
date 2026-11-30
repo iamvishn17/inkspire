@@ -45,7 +45,7 @@ internal object InkDocumentFormat {
         val dpi: Int = 300,
         val unit: String = "px",
         val colorSpace: String = "sRGB",
-        val background: String = "transparent",
+        val background: String = "white",
         val tileSize: Int = TILE_SIZE
     )
 
@@ -107,7 +107,9 @@ internal object InkDocumentFormat {
         require(metadata.name.isNotBlank())
         require(metadata.width in 1..MAX_DIMENSION && metadata.height in 1..MAX_DIMENSION)
         require(metadata.dpi in 1..9600 && metadata.unit in setOf("px", "in", "cm", "mm"))
+        require(isValidBackground(metadata.background)) { "Unsupported document background." }
         require(metadata.colorSpace == "sRGB") { "Only sRGB documents are currently supported." }
+        require(isValidBackground(metadata.background)) { "Unsupported document background." }
         require(document.layers.isNotEmpty() && document.layers.size <= 2000)
         require(metadata.width.toLong() * metadata.height.toLong() * document.layers.size.toLong() <= MAX_PIXELS)
         val layerIds = document.layers.map { it.id }
@@ -187,6 +189,10 @@ internal object InkDocumentFormat {
             if (temporary.exists()) temporary.delete()
         }
     }
+
+    private fun isValidBackground(value: String): Boolean =
+        value == "transparent" || value == "white" ||
+            (value.matches(Regex("^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$")))
 
     private fun tiledManifest(document: TiledDocument): String {
         val root = JSONObject()
@@ -291,7 +297,7 @@ internal object InkDocumentFormat {
                         dpi = d.optInt("dpi", 300),
                         unit = d.optString("unit", "px"),
                         colorSpace = d.optString("colorSpace", "sRGB"),
-                        background = d.optString("background", "transparent"),
+                        background = d.optString("background", "white"),
                         tileSize = rendering.optInt("tileSize", TILE_SIZE)
                     )
                     val layerJson = root.getJSONArray("layers")
@@ -302,6 +308,7 @@ internal object InkDocumentFormat {
                     require(layerJson.length() in 1..2000)
                     require(parsedMetadata.name.isNotBlank() && parsedMetadata.name.length <= 256)
                     require(parsedMetadata.colorSpace == "sRGB")
+                    require(isValidBackground(parsedMetadata.background)) { "Unsupported document background." }
                     val ids = (0 until layerJson.length()).map { layerJson.getJSONObject(it).optString("id") }
                     require(ids.all { it.isNotBlank() } && ids.toSet().size == ids.size) { "Layer IDs must be unique and non-empty." }
                     val supportedBlendModes = setOf("normal", "multiply", "screen", "overlay", "darken", "lighten", "add")
