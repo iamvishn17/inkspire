@@ -382,7 +382,43 @@ private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, c
                     onSaveDuplicate = { uri ->
                         surface?.let { view -> view.snapshot().let { snap -> InkDocumentBridge.writeToUri(context, uri, view.layerData(), snap, activeDocumentName, activeDpi, activeUnit) } }
                     },
-                    onRevert = { lastSavedBitmap?.let { surface?.replaceBitmap(it); hasUnsavedChanges = false } },
+                    onRevert = {
+                        runCatching {
+                            val uri = currentSaveUri
+                            val extension = uri?.lastPathSegment?.substringAfterLast('.', "")?.lowercase()
+                            when {
+                                uri != null && extension == "ink" -> {
+                                    val document = context.contentResolver.openInputStream(uri)!!.use { InkDocumentBridge.read(it) }
+                                    surface?.replaceNativeDocument(document)
+                                    activeDpi = document.metadata.dpi
+                                    activeUnit = document.metadata.unit
+                                    document.layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
+                                }
+                                uri != null && extension == "psd" -> {
+                                    val layers = context.contentResolver.openInputStream(uri)!!.use { PsdCodec.readLayers(it) }
+                                    surface?.replaceLayers(layers)
+                                }
+                                uri != null -> {
+                                    val bitmap = context.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it) }
+                                    if (bitmap != null) surface?.replaceBitmap(bitmap)
+                                }
+                                else -> {
+                                    val safe = activeDocumentName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "Artwork" }
+                                    val file = File(context.filesDir, "$safe.ink")
+                                    if (file.exists()) {
+                                        val document = file.inputStream().buffered().use { InkDocumentBridge.read(it) }
+                                        surface?.replaceNativeDocument(document)
+                                        activeDpi = document.metadata.dpi
+                                        activeUnit = document.metadata.unit
+                                        document.layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
+                                    } else lastSavedBitmap?.let { surface?.replaceBitmap(it) }
+                                }
+                            }
+                            hasUnsavedChanges = false
+                            autosaveHandler.removeCallbacks(autosaveTask)
+                            clearRecoveryCopies()
+                        }
+                    },
                     onExport = { uri, mime ->
                         surface?.snapshot()?.let { snap ->
                             context.contentResolver.openOutputStream(uri)?.use { output ->
@@ -539,7 +575,7 @@ private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, c
                 text = {
                     when (fileDialog) {
                         "Preferences" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Default document format: PSD", color = TextMain)
+                            Text("Default document format: .ink", color = TextMain)
                             Text("Recent documents: last 5 opened files", color = TextMuted, fontSize = 12.sp)
                         }
                         "Shortcut Settings" -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -990,6 +1026,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         documentWidth = source.width
         documentHeight = source.height
         val fitted = source.copy(Bitmap.Config.ARGB_8888, false)
+        if (!source.isRecycled) source.recycle()
         layers.forEach { it.bitmap.recycle() }
         layers.clear()
         clearHistory()
