@@ -42,6 +42,10 @@ internal class TileBitmapStore(
     fun allocatedTileCount(): Int = tiles.size
     fun allocatedPixelCount(): Long = tiles.values.sumOf { it.width.toLong() * it.height.toLong() }
 
+    internal fun forEachAllocatedTile(block: (tileX: Int, tileY: Int, bitmap: Bitmap) -> Unit) {
+        tiles.forEach { (k, bitmap) -> block(tileX(k), tileY(k), bitmap) }
+    }
+
     private fun obtain(x: Int, y: Int, create: Boolean): Bitmap? {
         val k = key(x, y)
         tiles[k]?.let { return it }
