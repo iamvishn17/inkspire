@@ -843,7 +843,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
             selectedLayerId
         )
         undoStack.addLast(copy)
-        while (undoStack.size > 8) recycleHistory(undoStack.removeFirst())
+        while (undoStack.size > 2) recycleHistory(undoStack.removeFirst())
         redoStack.forEach { recycleHistory(it) }
         redoStack.clear()
     }
@@ -889,6 +889,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     }
 
     fun addLayer() {
+        if (documentWidth.toLong() * documentHeight.toLong() * (layers.size + 1L) > InkDocumentFormat.MAX_PIXELS) return
         saveHistoryState()
         val layer = CanvasLayer(nextLayerId++, "Layer ${nextLayerId - 1}", Bitmap.createBitmap(documentWidth, documentHeight, Bitmap.Config.ARGB_8888))
         layers.add(layer)
@@ -899,6 +900,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     }
 
     fun duplicateLayer() {
+        if (documentWidth.toLong() * documentHeight.toLong() * (layers.size + 1L) > InkDocumentFormat.MAX_PIXELS) return
         saveHistoryState()
         val source = activeLayer
         val copy = CanvasLayer(nextLayerId++, source.name + " copy", source.bitmap.copy(Bitmap.Config.ARGB_8888, false), source.visible, source.opacity)
@@ -1007,6 +1009,9 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         documentHeight = sourceLayers.first().bitmap.height
         require(sourceLayers.all { it.bitmap.width == documentWidth && it.bitmap.height == documentHeight }) {
             "Imported layers must share the same dimensions."
+        }
+        require(documentWidth.toLong() * documentHeight.toLong() * sourceLayers.size.toLong() <= InkDocumentFormat.MAX_PIXELS) {
+            "Imported document exceeds Inkspire's memory safety limit."
         }
         val prepared = sourceLayers.map { source ->
             CanvasLayer(nextLayerId++, source.name, source.bitmap.copy(Bitmap.Config.ARGB_8888, false), source.visible, source.opacity)
