@@ -75,6 +75,7 @@ private fun InkspireApp() {
     var projectHeight by remember { mutableIntStateOf(3000) }
     var projectDpi by remember { mutableIntStateOf(300) }
     var projectUnit by remember { mutableStateOf("px") }
+    var openExistingProject by remember { mutableStateOf(false) }
     var showCreate by remember { mutableStateOf(false) }
     var recent by remember { mutableStateOf(prefs.getStringSet("recent_projects", emptySet())?.toList() ?: emptyList()) }
 
@@ -88,10 +89,11 @@ private fun InkspireApp() {
                     accountId = accountId,
                     recent = recent,
                     onCreate = { showCreate = true },
-                    onOpen = { name -> projectName = name; screen = "workspace" }
+                    onOpen = { name -> projectName = name; openExistingProject = true; screen = "workspace" }
                 )
                 else -> WorkspaceScreen(
                     name = projectName,
+                    loadExisting = openExistingProject,
                     canvasWidth = projectWidth,
                     canvasHeight = projectHeight,
                     canvasDpi = projectDpi,
@@ -112,6 +114,7 @@ private fun InkspireApp() {
                     onDismiss = { showCreate = false },
                     onCreate = { name, width, height, dpi, unit ->
                         projectName = name.ifBlank { "Untitled" }
+                        openExistingProject = false
                         projectWidth = width
                         projectHeight = height
                         projectDpi = dpi
@@ -252,7 +255,7 @@ private fun NewDocumentDialog(onDismiss: () -> Unit, onCreate: (String, Int, Int
 }
 
 @Composable
-private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, canvasDpi: Int, canvasUnit: String, onBack: () -> Unit, onNewDocument: () -> Unit, onSave: (List<PsdLayer>, Bitmap, String, Int, String) -> Unit) {
+private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: Int, canvasHeight: Int, canvasDpi: Int, canvasUnit: String, onBack: () -> Unit, onNewDocument: () -> Unit, onSave: (List<PsdLayer>, Bitmap, String, Int, String) -> Unit) {
     var selectedTool by remember { mutableStateOf("Pen") }
     var selectedColor by remember { mutableIntStateOf(android.graphics.Color.BLACK) }
     var brushSize by remember { mutableFloatStateOf(7f) }
@@ -653,7 +656,7 @@ private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, c
                     view.setBrush(selectedColor, brushSize, selectedTool == "Eraser")
                     val safeName = activeDocumentName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "Artwork" }
                     val localDocument = File(context.filesDir, "$safeName.ink")
-                    if (localDocument.exists()) {
+                    if (loadExisting && localDocument.exists()) {
                         runCatching {
                             val loaded = localDocument.inputStream().buffered().use { InkDocumentBridge.read(it) }
                             view.replaceNativeDocument(loaded)
