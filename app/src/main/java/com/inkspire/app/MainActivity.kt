@@ -192,7 +192,7 @@ private fun HomeScreen(accountId: String, recent: List<String>, onCreate: () -> 
             }
         }
         Spacer(Modifier.weight(1f))
-        Text("INKSPIRE • VERSION 0.0.3.8 DEV", color = TextMuted, fontSize = 10.sp, letterSpacing = 1.sp)
+        Text("INKSPIRE • VERSION 0.0.4 DEV", color = TextMuted, fontSize = 10.sp, letterSpacing = 1.sp)
     }
 }
 
@@ -394,8 +394,17 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                 }.padding(horizontal = 9.dp, vertical = 10.dp))
                 Text("⌂", color = TextMain, fontSize = 20.sp, modifier = Modifier.clickable(onClick = onBack).padding(start = 7.dp, end = 2.dp))
             }
-            // The menu strip scrolls instead of clipping on narrow screens.
-            Row(Modifier.fillMaxWidth().height(40.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Dedicated, always-visible application menu strip. Keep a real touch target
+            // height so the labels cannot be clipped by short Compose row constraints.
+            Row(
+                Modifier.fillMaxWidth()
+                    .height(48.dp)
+                    .background(Color(0xFF242529))
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.height(44.dp), contentAlignment = Alignment.Center) {
                 InkspireFileMenu(
                     documentName = activeDocumentName,
                     onNew = onNewDocument,
@@ -550,11 +559,20 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                     onPenPressure = { fileDialog = "Pen Pressure Settings" },
                     onManageFonts = { fileDialog = "Manage Fonts" }
                 )
+                }
                 listOf("Edit", "View", "Layer", "Select", "Filter").forEach { menu ->
                     Box {
-                        Text(menu, color = if (openMenu == menu) Accent else TextMain, fontSize = 13.sp,
-                            fontWeight = if (openMenu == menu) FontWeight.SemiBold else FontWeight.Normal,
-                            modifier = Modifier.clickable { openMenu = if (openMenu == menu) "" else menu }.padding(horizontal = 8.dp, vertical = 15.dp))
+                        Text(
+                            menu,
+                            color = if (openMenu == menu) Accent else TextMain,
+                            fontSize = 13.sp,
+                            fontWeight = if (openMenu == menu) FontWeight.SemiBold else FontWeight.Medium,
+                            modifier = Modifier
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { openMenu = if (openMenu == menu) "" else menu }
+                                .padding(horizontal = 12.dp, vertical = 12.dp)
+                        )
                         DropdownMenu(expanded = openMenu == menu, onDismissRequest = { openMenu = "" }, modifier = Modifier.background(Panel)) {
                             menuItems.forEach { item ->
                                 DropdownMenuItem(text = { Text(item, color = TextMain, fontSize = 13.sp) }, onClick = {
