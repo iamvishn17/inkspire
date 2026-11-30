@@ -98,11 +98,11 @@ private fun InkspireApp() {
                     canvasUnit = projectUnit,
                     onBack = { screen = "home" },
                     onNewDocument = { screen = "home"; showCreate = true },
-                    onSave = { layers, bitmap ->
-                        val safe = projectName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "Artwork" }
+                    onSave = { layers, bitmap, documentName, dpi, unit ->
+                        val safe = documentName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "Artwork" }
                         val file = File(context.filesDir, "$safe.ink")
-                        InkDocumentBridge.writeAtomically(layers, bitmap, projectName, file, projectDpi, projectUnit)
-                        recent = (listOf(projectName) + recent.filterNot { it == projectName }).take(12)
+                        InkDocumentBridge.writeAtomically(layers, bitmap, documentName, file, dpi, unit)
+                        recent = (listOf(documentName) + recent.filterNot { it == documentName }).take(12)
                         prefs.edit().putStringSet("recent_projects", recent.toSet()).apply()
                     }
                 )
@@ -247,7 +247,7 @@ private fun NewDocumentDialog(onDismiss: () -> Unit, onCreate: (String, Int, Int
 }
 
 @Composable
-private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, canvasDpi: Int, canvasUnit: String, onBack: () -> Unit, onNewDocument: () -> Unit, onSave: (List<PsdLayer>, Bitmap) -> Unit) {
+private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, canvasDpi: Int, canvasUnit: String, onBack: () -> Unit, onNewDocument: () -> Unit, onSave: (List<PsdLayer>, Bitmap, String, Int, String) -> Unit) {
     var selectedTool by remember { mutableStateOf("Pen") }
     var selectedColor by remember { mutableIntStateOf(android.graphics.Color.BLACK) }
     var brushSize by remember { mutableFloatStateOf(7f) }
@@ -364,7 +364,7 @@ private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, c
                             val snap = view.snapshot()
                             val target = currentSaveUri
                             if (target != null) InkDocumentBridge.writeToUri(context, target, view.layerData(), snap, activeDocumentName, activeDpi, activeUnit)
-                            else onSave(view.layerData(), snap)
+                            else onSave(view.layerData(), snap, activeDocumentName, activeDpi, activeUnit)
                             lastSavedBitmap = snap.copy(Bitmap.Config.ARGB_8888, false)
                             clearRecoveryCopies()
                             hasUnsavedChanges = false
