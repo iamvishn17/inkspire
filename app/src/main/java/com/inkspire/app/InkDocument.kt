@@ -254,6 +254,7 @@ internal object InkDocumentFormat {
         var totalBytes = 0L
         val seenTileEntries = HashSet<String>()
         var tileEntryCount = 0
+        try {
         ZipInputStream(input).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
@@ -353,6 +354,10 @@ internal object InkDocumentFormat {
             require(it.opacity.isFinite() && it.opacity in 0f..1f)
         }
         return TiledDocument(finalMetadata, finalLayers, selectedLayerId)
+        } catch (error: Throwable) {
+            layers?.forEach { it.tiles.release() }
+            throw error
+        }
     }
 
     fun read(input: InputStream): Document {
