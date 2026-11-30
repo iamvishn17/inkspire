@@ -887,7 +887,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
             selectedLayerId
         )
         undoStack.addLast(copy)
-        while (undoStack.size > 2) recycleHistory(undoStack.removeFirst())
+        while (undoStack.size > 20) recycleHistory(undoStack.removeFirst())
         redoStack.forEach { recycleHistory(it) }
         redoStack.clear()
     }
