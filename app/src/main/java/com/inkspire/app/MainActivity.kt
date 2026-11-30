@@ -242,7 +242,7 @@ private fun NewDocumentDialog(onDismiss: () -> Unit, onCreate: (String, Int, Int
                 }
                 Text("Resolution (DPI)", color = TextMuted, fontSize = 11.sp)
                 DarkField(dpi, { dpi = it }, "300")
-                Text("Canvas: transparent • Format: Inkspire working document (development)", color = TextMuted, fontSize = 10.sp)
+                Text("Canvas: transparent • Default format: PSD", color = TextMuted, fontSize = 10.sp)
             }
         },
         confirmButton = {
@@ -410,7 +410,7 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                         }
                         "Pen Pressure Settings" -> Column {
                             Text("Pressure response: " + (pressureSensitivity * 100).toInt() + "%", color = TextMain)
-                            Slider(value = pressureSensitivity, onValueChange = { pressureSensitivity = it }, valueRange = 0.1f..2f)
+                            Slider(value = pressureSensitivity, onValueChange = { pressureSensitivity = it; surface?.setPressureSensitivity(it) }, valueRange = 0.1f..2f)
                         }
                         else -> Text("Font management will connect to editable text layers when the text tool is implemented.", color = TextMuted, fontSize = 12.sp)
                     }
@@ -527,6 +527,7 @@ private class InkCanvasView(context: Context) : View(context) {
     private var color = android.graphics.Color.BLACK
     private var size = 7f
     private var eraser = false
+    private var pressureSensitivity = 1f
     private var zoom = 1f
     private var offsetX = 0f
     private var offsetY = 0f
@@ -555,6 +556,8 @@ private class InkCanvasView(context: Context) : View(context) {
         eraser = e
         invalidate()
     }
+
+    fun setPressureSensitivity(value: Float) { pressureSensitivity = value.coerceIn(0.1f, 2f) }
 
     fun snapshot(): Bitmap = bitmap.copy(Bitmap.Config.ARGB_8888, false)
 
@@ -612,7 +615,7 @@ private class InkCanvasView(context: Context) : View(context) {
         undoStack.addLast(bitmap.copy(Bitmap.Config.ARGB_8888, false))
         while (undoStack.size > 20) undoStack.removeFirst().recycle()
         paint.color = if (eraser) android.graphics.Color.WHITE else color
-        paint.strokeWidth = size * max(0.15f, event.pressure)
+        paint.strokeWidth = size * max(0.15f, event.pressure) * pressureSensitivity
         path.reset()
         path.moveTo(x, y)
         lastX = x
