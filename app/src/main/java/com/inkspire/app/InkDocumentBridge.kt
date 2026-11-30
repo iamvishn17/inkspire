@@ -91,6 +91,7 @@ internal object InkDocumentBridge {
     }
 
     fun read(input: java.io.InputStream): InkDocumentFormat.Document = InkDocumentFormat.read(input)
+    fun readTiled(input: java.io.InputStream): InkDocumentFormat.TiledDocument = InkDocumentFormat.readTiled(input)
 
     fun toPsdLayers(document: InkDocumentFormat.Document): List<PsdLayer> =
         document.layers.map { PsdLayer(it.name, it.bitmap, it.visible, it.opacity) }
