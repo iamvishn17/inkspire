@@ -46,6 +46,8 @@ internal fun InkspireFileMenu(
     var submenu by remember { mutableStateOf("") }
     var importMode by remember { mutableStateOf<Boolean?>(null) }
     var pendingImport by remember { mutableStateOf<Uri?>(null) }
+    var showFontManager by remember { mutableStateOf(false) }
+    var fontUris by remember { mutableStateOf(prefs.getStringSet("font_uris", emptySet())?.toList() ?: emptyList()) }
     var recent by remember { mutableStateOf(readRecent(prefs)) }
 
     val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -78,7 +80,7 @@ internal fun InkspireFileMenu(
         createPurpose = ""
     }
     var exportMime by remember { mutableStateOf("") }
-    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) onExport(uri, exportMime)
         exportMime = ""
     }
@@ -88,6 +90,7 @@ internal fun InkspireFileMenu(
             val fonts = (prefs.getStringSet("font_uris", emptySet()) ?: emptySet()).toMutableSet()
             fonts.add(uri.toString())
             prefs.edit().putStringSet("font_uris", fonts).apply()
+            fontUris = fonts.toList()
         }
     }
 
@@ -178,14 +181,31 @@ internal fun InkspireFileMenu(
                 }
             }
             HorizontalDivider(color = Color(0xFF45484E))
-            FileMenuItem("Print Settings…") { expanded = false; onPreferences() }
-            FileMenuItem("Print…") { expanded = false; onPreferences() }
-            HorizontalDivider(color = Color(0xFF45484E))
             FileMenuItem("Preferences…") { expanded = false; onPreferences() }
             FileMenuItem("Shortcut Settings…") { expanded = false; onShortcuts() }
             FileMenuItem("Pen Pressure Settings…") { expanded = false; onPenPressure() }
-            FileMenuItem("Manage Fonts…") { expanded = false; onManageFonts() }
+            FileMenuItem("Manage Fonts…") { expanded = false; showFontManager = true }
         }
+    }
+
+    if (showFontManager) {
+        AlertDialog(
+            onDismissRequest = { showFontManager = false },
+            title = { Text("Manage Fonts") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Imported font files are stored as references on this device.", color = Color(0xFF9A9DA3), fontSize = 12.sp)
+                    if (fontUris.isEmpty()) Text("No custom fonts imported.", color = Color(0xFF9A9DA3), fontSize = 12.sp)
+                    fontUris.forEach { fontUri ->
+                        Text(Uri.parse(fontUri).lastPathSegment?.substringAfterLast('/') ?: "Custom font", color = Color(0xFFE8E8EA), fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { fontLauncher.launch(arrayOf("font/ttf", "font/otf", "application/octet-stream")) }) { Text("Import Font") }
+            },
+            dismissButton = { TextButton(onClick = { showFontManager = false }) { Text("Done") } }
+        )
     }
 
     if (pendingImport != null) {
