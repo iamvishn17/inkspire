@@ -44,7 +44,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import java.io.File
 import java.io.FileOutputStream
-import java.security.MessageDigest
 import kotlin.math.max
 
 private val AppBg = Color(0xFF202124)
@@ -67,9 +66,8 @@ class MainActivity : ComponentActivity() {
 private fun InkspireApp() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("inkspire_local", Context.MODE_PRIVATE) }
-    var hasAccount by remember { mutableStateOf(prefs.getBoolean("account_created", false)) }
-    var screen by remember { mutableStateOf(if (hasAccount) "home" else "account") }
-    var accountId by remember { mutableStateOf(prefs.getString("account_id", "") ?: "") }
+    var screen by remember { mutableStateOf("home") }
+    val accountId = ""
     var projectName by remember { mutableStateOf("Untitled") }
     var showCreate by remember { mutableStateOf(false) }
     var recent by remember { mutableStateOf(prefs.getStringSet("recent_projects", emptySet())?.toList() ?: emptyList()) }
@@ -80,18 +78,6 @@ private fun InkspireApp() {
     )) {
         Surface(Modifier.fillMaxSize(), color = AppBg) {
             when (screen) {
-                "account" -> AccountScreen(
-                    onCreate = { id, password ->
-                        prefs.edit()
-                            .putBoolean("account_created", true)
-                            .putString("account_id", id)
-                            .putString("password_hash", sha256(password))
-                            .apply()
-                        accountId = id
-                        hasAccount = true
-                        screen = "home"
-                    }
-                )
                 "home" -> HomeScreen(
                     accountId = accountId,
                     recent = recent,
@@ -123,38 +109,6 @@ private fun InkspireApp() {
                 )
             }
         }
-    }
-}
-
-private fun sha256(value: String): String =
-    MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
-
-@Composable
-private fun AccountScreen(onCreate: (String, String) -> Unit) {
-    var id by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    Column(
-        Modifier.fillMaxSize().background(AppBg).padding(28.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text("INKSPIRE", color = TextMain, fontSize = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = 5.sp)
-        Text("PROFESSIONAL DIGITAL ART", color = TextMuted, fontSize = 11.sp, letterSpacing = 2.sp)
-        Spacer(Modifier.height(36.dp))
-        Text("Create your account", color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(18.dp))
-        DarkField(id, { id = it }, "Account ID")
-        Spacer(Modifier.height(10.dp))
-        DarkField(password, { password = it }, "Password")
-        Spacer(Modifier.height(18.dp))
-        Button(
-            onClick = { onCreate(id.trim(), password) },
-            enabled = id.trim().length >= 3 && password.length >= 6,
-            modifier = Modifier.fillMaxWidth().height(50.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF17151D))
-        ) { Text("Create account", fontWeight = FontWeight.Bold) }
-        Spacer(Modifier.height(10.dp))
-        Text("Developer build • Local profile only", color = TextMuted, fontSize = 11.sp)
     }
 }
 
