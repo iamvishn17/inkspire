@@ -145,10 +145,12 @@ internal fun InkspireFileMenu(
                     } else {
                         recent.take(5).forEach { item ->
                             DropdownMenuItem(
-                                text = { Column { Text(item.label, color = Color(0xFFE8E8EA), maxLines = 1); Text(item.uri, color = Color(0xFF9A9DA3), fontSize = 9.sp, maxLines = 1) } },
+                                text = { Text(item.label, color = Color(0xFFE8E8EA), maxLines = 1) },
                                 onClick = {
                                     expanded = false; submenu = ""
                                     val uri = Uri.parse(item.uri)
+                                    rememberRecent(prefs, uri, item.label)
+                                    recent = readRecent(prefs)
                                     onOpen(uri)
                                 }
                             )
