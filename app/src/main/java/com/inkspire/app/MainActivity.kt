@@ -192,7 +192,7 @@ private fun HomeScreen(accountId: String, recent: List<String>, onCreate: () -> 
             }
         }
         Spacer(Modifier.weight(1f))
-        Text("INKSPIRE • VERSION 0.0.3.7 DEV", color = TextMuted, fontSize = 10.sp, letterSpacing = 1.sp)
+        Text("INKSPIRE • VERSION 0.0.3.8 DEV", color = TextMuted, fontSize = 10.sp, letterSpacing = 1.sp)
     }
 }
 
@@ -270,7 +270,10 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
     var rightPanelVisible by remember { mutableStateOf(true) }
     var showLayersDialog by remember { mutableStateOf(false) }
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
-    val compactLayout = screenWidthDp < 600
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    // Three workspace modes: phone/short-window, medium tablet, and full tablet workspace.
+    val compactLayout = screenWidthDp < 760 || screenHeightDp < 500
+    val wideLayout = screenWidthDp >= 1000 && screenHeightDp >= 560
     var openMenu by remember { mutableStateOf("") }
     var showColorPalette by remember { mutableStateOf(false) }
     var activeDocumentName by remember(name) { mutableStateOf(name) }
@@ -367,8 +370,32 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
 
     Column(Modifier.fillMaxSize().background(AppBg)) {
         WorkspaceMenuBar {
-            // Dedicated top menu strip, constrained to the available screen width.
-            Row(Modifier.fillMaxWidth().height(46.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().height(54.dp).background(Color(0xFF1B1C20)).padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("INK", color = Accent, fontSize = 17.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+                Spacer(Modifier.width(9.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(activeDocumentName, color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text("$canvasWidth × $canvasHeight px  •  $activeDpi DPI", color = TextMuted, fontSize = 9.sp, maxLines = 1)
+                }
+                Text("Undo", color = TextMuted, fontSize = 11.sp, modifier = Modifier.clickable { surface?.undo() }.padding(horizontal = 8.dp, vertical = 10.dp))
+                Text("Redo", color = TextMuted, fontSize = 11.sp, modifier = Modifier.clickable { surface?.redo() }.padding(horizontal = 8.dp, vertical = 10.dp))
+                Text("Save", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable {
+                    surface?.let { view ->
+                        val snap = view.snapshot()
+                        val target = currentSaveUri
+                        if (target != null) saveToUri(target, view) else onSave(view.tiledDocument(activeDocumentName, activeDpi, activeUnit))
+                        updateLastSavedBitmap(snap)
+                        clearRecoveryCopies()
+                        hasUnsavedChanges = false
+                    }
+                }.padding(horizontal = 9.dp, vertical = 10.dp))
+                Text("⌂", color = TextMain, fontSize = 20.sp, modifier = Modifier.clickable(onClick = onBack).padding(start = 7.dp, end = 2.dp))
+            }
+            // The menu strip scrolls instead of clipping on narrow screens.
+            Row(Modifier.fillMaxWidth().height(40.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                 InkspireFileMenu(
                     documentName = activeDocumentName,
                     onNew = onNewDocument,
@@ -622,9 +649,9 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                         }
                         Divider(color = Panel2)
                         Text("Brush size • ${brushSize.toInt()} px", color = TextMain, fontSize = 12.sp)
-                        Slider(value = brushSize, onValueChange = { brushSize = it; surface?.setBrush(selectedColor, it, selectedTool == "Eraser") }, valueRange = 1f..100f)
+                        Slider(value = brushSize, onValueChange = { brushSize = it; surface?.setBrush(selectedColor, it, selectedTool == "Eraser", opacity) }, valueRange = 1f..100f)
                         Text("Brush opacity • ${(opacity * 100).toInt()}%", color = TextMain, fontSize = 12.sp)
-                        Slider(value = opacity, onValueChange = { opacity = it }, valueRange = 0f..1f)
+                        Slider(value = opacity, onValueChange = { opacity = it; surface?.setBrush(selectedColor, brushSize, selectedTool == "Eraser", it) }, valueRange = 0f..1f)
                     }
                 },
                 confirmButton = { TextButton(onClick = { showLayersDialog = false }) { Text("Done", color = Accent) } }
@@ -695,31 +722,62 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
         }
 
         WorkspaceBrushBar {
-            Row(Modifier.fillMaxWidth().height(42.dp).then(if (compactLayout) Modifier.horizontalScroll(rememberScrollState()) else Modifier).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(selectedTool, color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.width(16.dp))
-            Text("Size  ${brushSize.toInt()} px", color = TextMain, fontSize = 11.sp)
-            Spacer(Modifier.width(14.dp))
-            Text("Opacity  ${(opacity * 100).toInt()}%", color = TextMain, fontSize = 11.sp)
-            Spacer(Modifier.weight(1f))
-            Text("−", color = TextMain, fontSize = 18.sp, modifier = Modifier.clickable { brushSize = (brushSize - 1f).coerceAtLeast(1f); surface?.setBrush(selectedColor, brushSize, selectedTool == "Eraser") }.padding(horizontal = 7.dp))
-            Text("+", color = TextMain, fontSize = 18.sp, modifier = Modifier.clickable { brushSize = (brushSize + 1f).coerceAtMost(100f); surface?.setBrush(selectedColor, brushSize, selectedTool == "Eraser") }.padding(horizontal = 7.dp))
-            Text("Undo", color = TextMuted, fontSize = 11.sp, modifier = Modifier.clickable { surface?.undo() }.padding(start = 12.dp))
-            Spacer(Modifier.width(14.dp))
-            Text(activeDocumentName, color = TextMuted, fontSize = 10.sp, maxLines = 1)
-            Text("Save", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clickable { surface?.let { view ->
-                    val snap = view.snapshot()
-                    val target = currentSaveUri
-                    if (target != null) saveToUri(target, view) else onSave(view.tiledDocument(activeDocumentName, activeDpi, activeUnit))
-                    updateLastSavedBitmap(snap)
-                    clearRecoveryCopies()
-                    hasUnsavedChanges = false
-                } }.padding(horizontal = 8.dp, vertical = 5.dp))
-            Text("Home", color = TextMuted, fontSize = 11.sp, modifier = Modifier.clickable(onClick = onBack).padding(horizontal = 6.dp))
-            if (compactLayout) {
-                Text("Layers", color = Accent, fontSize = 11.sp, modifier = Modifier.clickable { showLayersDialog = true }.padding(horizontal = 8.dp))
-            }
+            Row(
+                Modifier.fillMaxWidth()
+                    .height(if (compactLayout) 58.dp else 64.dp)
+                    .then(if (compactLayout) Modifier.horizontalScroll(rememberScrollState()) else Modifier.padding(horizontal = 14.dp)),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(selectedTool.uppercase(), color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Spacer(Modifier.width(12.dp))
+                Box {
+                    Box(Modifier.size(27.dp).background(Color(selectedColor), RoundedCornerShape(7.dp))
+                        .clickable { showColorPalette = true })
+                    DropdownMenu(expanded = showColorPalette, onDismissRequest = { showColorPalette = false }) {
+                        colors.forEach { color ->
+                            DropdownMenuItem(
+                                text = { Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(17.dp).background(Color(color), CircleShape))
+                                    Spacer(Modifier.width(9.dp))
+                                    Text("Color", fontSize = 12.sp)
+                                } },
+                                onClick = { selectedColor = color; showColorPalette = false; surface?.setBrush(color, brushSize, selectedTool == "Eraser", opacity) }
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.width(if (compactLayout) 118.dp else 160.dp)) {
+                    Text("SIZE  ${brushSize.toInt()} px", color = TextMain, fontSize = 10.sp)
+                    Slider(value = brushSize, onValueChange = {
+                        brushSize = it
+                        surface?.setBrush(selectedColor, it, selectedTool == "Eraser", opacity)
+                    }, valueRange = 1f..100f)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.width(if (compactLayout) 112.dp else 150.dp)) {
+                    Text("OPACITY  ${(opacity * 100).toInt()}%", color = TextMain, fontSize = 10.sp)
+                    Slider(value = opacity, onValueChange = {
+                        opacity = it
+                        surface?.setBrush(selectedColor, brushSize, selectedTool == "Eraser", it)
+                    }, valueRange = 0f..1f)
+                }
+                Spacer(Modifier.width(12.dp))
+                Text("−", color = TextMain, fontSize = 19.sp, modifier = Modifier.clickable {
+                    brushSize = (brushSize - 1f).coerceAtLeast(1f)
+                    surface?.setBrush(selectedColor, brushSize, selectedTool == "Eraser", opacity)
+                }.padding(horizontal = 5.dp))
+                Text("+", color = TextMain, fontSize = 19.sp, modifier = Modifier.clickable {
+                    brushSize = (brushSize + 1f).coerceAtMost(100f)
+                    surface?.setBrush(selectedColor, brushSize, selectedTool == "Eraser", opacity)
+                }.padding(horizontal = 5.dp))
+                if (!compactLayout) Spacer(Modifier.weight(1f))
+                Text("Layers", color = Accent, fontSize = 11.sp, modifier = Modifier.clickable {
+                    if (wideLayout) rightPanelVisible = !rightPanelVisible else showLayersDialog = true
+                }.padding(horizontal = 10.dp, vertical = 9.dp))
+                if (compactLayout) {
+                    Text("Undo", color = TextMuted, fontSize = 11.sp, modifier = Modifier.clickable { surface?.undo() }.padding(horizontal = 8.dp))
+                }
             }
         }
 
@@ -729,7 +787,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                     val selected = selectedTool == tool
                     Column(Modifier.width(58.dp).fillMaxHeight().padding(horizontal = 2.dp)
                         .background(if (selected) Panel2 else Color.Transparent, RoundedCornerShape(7.dp))
-                        .clickable { selectedTool = tool; surface?.setBrush(selectedColor, brushSize, tool == "Eraser") },
+                        .clickable { selectedTool = tool; surface?.setBrush(selectedColor, brushSize, tool == "Eraser", opacity) },
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         Text(when (tool) { "Move" -> "✥"; "Pen" -> "✎"; "Pencil" -> "✐"; "Brush" -> "●"; "Marker" -> "▰"; "Airbrush" -> "◌"; "Watercolor" -> "◍"; "Eraser" -> "▱"; "Selection" -> "⬚"; "Eyedropper" -> "⌖"; "Fill" -> "▨"; else -> "T" }, color = if (selected) Accent else TextMain, fontSize = 16.sp)
                         Text(tool, color = if (selected) Accent else TextMuted, fontSize = 9.sp, maxLines = 1)
@@ -740,7 +798,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
 
         Row(Modifier.weight(1f).fillMaxWidth()) {
             if (!compactLayout && leftPanelVisible) {
-                Column(Modifier.width(76.dp).fillMaxHeight().background(Panel).padding(horizontal = 5.dp, vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.width(82.dp).fillMaxHeight().background(Panel).verticalScroll(rememberScrollState()).padding(horizontal = 5.dp, vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("TOOLS", color = TextMuted, fontSize = 9.sp, letterSpacing = 1.sp, modifier = Modifier.padding(bottom = 6.dp))
                     toolNames.forEach { tool ->
                         val selected = selectedTool == tool
@@ -761,12 +819,12 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                     Box(Modifier.size(30.dp).background(Color(selectedColor), RoundedCornerShape(5.dp)).clickable { showColorPalette = !showColorPalette })
                     if (showColorPalette) colors.forEach { color ->
                         Box(Modifier.padding(top = 5.dp).size(20.dp).background(Color(color), CircleShape)
-                            .clickable { selectedColor = color; showColorPalette = false; surface?.setBrush(color, brushSize, selectedTool == "Eraser") })
+                            .clickable { selectedColor = color; showColorPalette = false; surface?.setBrush(color, brushSize, selectedTool == "Eraser", opacity) })
                     }
                 }
             }
 
-            Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFF37393D)).padding(10.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFF303238)).padding(if (compactLayout) 7.dp else 14.dp), contentAlignment = Alignment.Center) {
                 AndroidView(factory = { ctx -> InkCanvasView(ctx, canvasWidth, canvasHeight).also { view ->
                     surface = view
                     view.onContentChanged = {
@@ -791,11 +849,11 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                     updateLastSavedBitmap(null)
                 } },
                     modifier = Modifier.fillMaxSize(),
-                    update = { it.setBrush(selectedColor, brushSize, selectedTool == "Eraser") })
+                    update = { it.setBrush(selectedColor, brushSize, selectedTool == "Eraser", opacity) })
             }
 
-            if (!compactLayout && rightPanelVisible) {
-                WorkspaceLayersPanel(Modifier.width(238.dp).fillMaxHeight()) {
+            if (wideLayout && rightPanelVisible) {
+                WorkspaceLayersPanel(Modifier.width(260.dp).fillMaxHeight()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Layers, null, tint = Accent, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(7.dp))
@@ -991,6 +1049,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     private var color = android.graphics.Color.BLACK
     private var size = 7f
     private var eraser = false
+    private var brushOpacity = 1f
     private var pressureSensitivity = 1f
     var onContentChanged: (() -> Unit)? = null
     var onLayersChanged: ((List<LayerUiState>) -> Unit)? = null
@@ -1024,10 +1083,11 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     private fun documentY(screenY: Float): Float =
         documentHeight / 2f + (screenY - height / 2f - offsetY) / (fitScale() * zoom)
 
-    fun setBrush(c: Int, s: Float, e: Boolean) {
+    fun setBrush(c: Int, s: Float, e: Boolean, opacity: Float = 1f) {
         color = c
         size = s
         eraser = e
+        brushOpacity = opacity.coerceIn(0f, 1f)
         invalidate()
     }
 
@@ -1582,6 +1642,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         val y = documentY(event.y)
         activeStrokeEdit = activeLayer.tiles.beginEdit()
         paint.color = color
+        paint.alpha = (brushOpacity * 255f).toInt().coerceIn(0, 255)
         paint.strokeWidth = size * max(0.15f, event.pressure) * pressureSensitivity
         paint.xfermode = if (eraser) android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR) else null
         path.reset()
