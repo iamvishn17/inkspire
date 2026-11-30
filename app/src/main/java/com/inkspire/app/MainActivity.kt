@@ -15,6 +15,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -259,7 +261,9 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                         runCatching {
                             val display = uri.lastPathSegment?.substringAfterLast('/') ?: "Untitled"
                             val isPsd = display.substringAfterLast('.', "").equals("psd", true)
-                            val importedLayers = if (isPsd) context.contentResolver.openInputStream(uri)?.use { PsdCodec.readLayers(it) } else null
+                            val importedLayers = if (isPsd) runCatching {
+                                context.contentResolver.openInputStream(uri)?.use { PsdCodec.readLayers(it) }
+                            }.getOrNull() else null
                             if (!importedLayers.isNullOrEmpty()) {
                                 surface?.replaceLayers(importedLayers)
                                 activeDocumentName = display
@@ -502,7 +506,7 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
             }
 
             if (rightPanelVisible) {
-                Column(Modifier.width(238.dp).fillMaxHeight().background(Panel).padding(10.dp)) {
+                Column(Modifier.width(238.dp).fillMaxHeight().background(Panel).verticalScroll(rememberScrollState()).padding(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Layers, null, tint = Accent, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(7.dp))
@@ -829,6 +833,7 @@ private class InkCanvasView(context: Context) : View(context) {
         layers.clear()
         clearHistory()
         layers.addAll(prepared)
+        sourceLayers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
         selectedLayerId = layers.last().id
         publishLayers()
         onContentChanged?.invoke()
