@@ -513,6 +513,7 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                     surface = view
                     view.onContentChanged = { hasUnsavedChanges = true }
                     view.setBrush(selectedColor, brushSize, selectedTool == "Eraser")
+                    lastSavedBitmap = view.snapshot()
                 } },
                     modifier = Modifier.fillMaxSize(),
                     update = { it.setBrush(selectedColor, brushSize, selectedTool == "Eraser") })
