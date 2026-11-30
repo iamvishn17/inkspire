@@ -307,7 +307,8 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
     val autosaveDirty = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     var pendingRecovery by remember { mutableStateOf(autosaveStore.recoverableDocuments().firstOrNull()) }
     val autosaveTask = remember {
-        Runnable {
+        lateinit var task: Runnable
+        task = Runnable {
             val view = surface ?: return@Runnable
             // Never queue multiple full tile snapshots: on lower-memory tablets this
             // can otherwise retain several copies while the previous ZIP is written.
@@ -329,7 +330,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                         recoveryDocument.layers.forEach { it.tiles.release() }
                         autosaveInFlight.set(false)
                         if (autosaveDirty.getAndSet(false)) {
-                            autosaveHandler.postDelayed(autosaveTask, 400L)
+                            autosaveHandler.postDelayed(task, 400L)
                         }
                     }
                 }
@@ -338,6 +339,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                 autosaveInFlight.set(false)
             }
         }
+        task
     }
     DisposableEffect(Unit) {
         onDispose {
