@@ -41,7 +41,7 @@ internal object InkDocumentBridge {
                 bitmap = layer.bitmap
             )
         }
-        InkDocumentFormat.write(InkDocumentFormat.Document(metadata, nativeLayers))
+        InkDocumentFormat.write(InkDocumentFormat.Document(metadata, nativeLayers), output)
     }
 
     fun writeAtomically(layers: List<PsdLayer>, composite: Bitmap, name: String, target: java.io.File, dpi: Int = 300, unit: String = "px") {
