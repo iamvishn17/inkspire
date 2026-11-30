@@ -235,7 +235,7 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
         android.graphics.Color.BLUE, android.graphics.Color.MAGENTA, android.graphics.Color.rgb(120, 80, 210), android.graphics.Color.GRAY)
     val menuItems = when (openMenu) {
         "File" -> emptyList()
-        "Edit" -> listOf("Undo", "Redo")
+        "Edit" -> listOf("Undo", "Redo", "Fill Canvas", "Clear Canvas", "Rotate Canvas 90°", "Flip Canvas Horizontally", "Flip Canvas Vertically")
         "View" -> listOf("Toggle left tools", "Toggle right panel", "Reset workspace panels")
         "Layer" -> listOf("New layer", "Duplicate layer", "Delete layer")
         "Select" -> listOf("Select all", "Deselect")
@@ -338,7 +338,12 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                                 DropdownMenuItem(text = { Text(item, color = TextMain, fontSize = 13.sp) }, onClick = {
                                     when (item) {
                                         "Undo" -> surface?.undo()
-                                        "Redo" -> { }
+                                        "Redo" -> surface?.redo()
+                                        "Fill Canvas" -> surface?.fillCanvas(selectedColor)
+                                        "Clear Canvas" -> surface?.clearCanvas()
+                                        "Rotate Canvas 90°" -> surface?.rotateCanvas90()
+                                        "Flip Canvas Horizontally" -> surface?.flipCanvasHorizontal()
+                                        "Flip Canvas Vertically" -> surface?.flipCanvasVertical()
                                         "Toggle left tools" -> leftPanelVisible = !leftPanelVisible
                                         "Toggle right panel" -> rightPanelVisible = !rightPanelVisible
                                         "Reset workspace panels" -> { leftPanelVisible = true; rightPanelVisible = true }
@@ -532,6 +537,7 @@ private class InkCanvasView(context: Context) : View(context) {
     }
     private val path = Path()
     private val undoStack = ArrayDeque<Bitmap>()
+    private val redoStack = ArrayDeque<Bitmap>()
     private var color = android.graphics.Color.BLACK
     private var size = 7f
     private var eraser = false
@@ -581,12 +587,33 @@ private class InkCanvasView(context: Context) : View(context) {
         bitmap.recycle()
         bitmap = fitted
         canvas = NativeCanvas(bitmap)
+        clearHistory()
+        invalidate()
+    }
+
+    private fun clearHistory() {
         undoStack.forEach { it.recycle() }
+        redoStack.forEach { it.recycle() }
         undoStack.clear()
+        redoStack.clear()
+    }
+
+    private fun saveHistoryState() {
+        undoStack.addLast(bitmap.copy(Bitmap.Config.ARGB_8888, false))
+        while (undoStack.size > 20) undoStack.removeFirst().recycle()
+        redoStack.forEach { it.recycle() }
+        redoStack.clear()
+    }
+
+    private fun restoreBitmap(source: Bitmap) {
+        canvas.drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
+        canvas.drawBitmap(source, 0f, 0f, null)
+        onContentChanged?.invoke()
         invalidate()
     }
 
     fun mergeBitmap(source: Bitmap) {
+        saveHistoryState()
         val scale = minOf(2048f / source.width, 2048f / source.height)
         val w = source.width * scale
         val h = source.height * scale
@@ -597,13 +624,57 @@ private class InkCanvasView(context: Context) : View(context) {
 
     fun undo() {
         if (undoStack.isNotEmpty()) {
+            redoStack.addLast(bitmap.copy(Bitmap.Config.ARGB_8888, false))
             val previous = undoStack.removeLast()
-            canvas.drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
-            canvas.drawBitmap(previous, 0f, 0f, null)
+            restoreBitmap(previous)
             previous.recycle()
-            onContentChanged?.invoke()
-            invalidate()
         }
+    }
+
+    fun redo() {
+        if (redoStack.isNotEmpty()) {
+            undoStack.addLast(bitmap.copy(Bitmap.Config.ARGB_8888, false))
+            val next = redoStack.removeLast()
+            restoreBitmap(next)
+            next.recycle()
+        }
+    }
+
+    fun fillCanvas(color: Int) {
+        saveHistoryState()
+        canvas.drawColor(color)
+        onContentChanged?.invoke()
+        invalidate()
+    }
+
+    fun clearCanvas() {
+        saveHistoryState()
+        canvas.drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
+        onContentChanged?.invoke()
+        invalidate()
+    }
+
+    fun rotateCanvas90() {
+        transformCanvas(android.graphics.Matrix().apply { setRotate(90f, 1024f, 1024f) })
+    }
+
+    fun flipCanvasHorizontal() {
+        transformCanvas(android.graphics.Matrix().apply { setScale(-1f, 1f, 1024f, 1024f) })
+    }
+
+    fun flipCanvasVertical() {
+        transformCanvas(android.graphics.Matrix().apply { setScale(1f, -1f, 1024f, 1024f) })
+    }
+
+    private fun transformCanvas(matrix: android.graphics.Matrix) {
+        saveHistoryState()
+        val transformed = Bitmap.createBitmap(2048, 2048, Bitmap.Config.ARGB_8888)
+        NativeCanvas(transformed).drawBitmap(bitmap, matrix, bitmapPaint)
+        canvas.drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
+        canvas.drawBitmap(transformed, 0f, 0f, null)
+        transformed.recycle()
+        onContentChanged?.invoke()
+        invalidate()
     }
 
     override fun onDraw(target: NativeCanvas) {
@@ -623,8 +694,7 @@ private class InkCanvasView(context: Context) : View(context) {
     private fun beginStroke(event: MotionEvent) {
         val x = documentX(event.x)
         val y = documentY(event.y)
-        undoStack.addLast(bitmap.copy(Bitmap.Config.ARGB_8888, false))
-        while (undoStack.size > 20) undoStack.removeFirst().recycle()
+        saveHistoryState()
         paint.color = if (eraser) android.graphics.Color.WHITE else color
         paint.strokeWidth = size * max(0.15f, event.pressure) * pressureSensitivity
         path.reset()
