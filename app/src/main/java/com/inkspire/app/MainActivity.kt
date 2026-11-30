@@ -967,7 +967,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
 
     private fun snapshotHistory(): CanvasHistory =
         CanvasHistory(
-            layers.map { CanvasHistoryLayer(it.id, it.name, it.tiles.deepCopy(), it.visible, it.opacity) },
+            layers.map { CanvasHistoryLayer(it.id, it.name, it.tiles.deepCopy(), it.visible, it.opacity, it.blendMode, it.locked) },
             selectedLayerId
         )
 
@@ -1051,7 +1051,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         if (documentWidth.toLong() * documentHeight.toLong() * (layers.size + 1L) > InkDocumentFormat.MAX_PIXELS) return
         saveHistoryState()
         val source = activeLayer
-        val copy = CanvasLayer(nextLayerId++, source.name + " copy", source.tiles.deepCopy(), source.visible, source.opacity)
+        val copy = CanvasLayer(nextLayerId++, source.name + " copy", source.tiles.deepCopy(), source.visible, source.opacity, source.blendMode, source.locked)
         layers.add(layers.indexOf(source) + 1, copy)
         selectedLayerId = copy.id
         publishLayers()
@@ -1178,7 +1178,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         documentHeight = document.metadata.height
         val prepared = document.layers.map { source ->
             CanvasLayer(nextLayerId++, source.name, TileBitmapStore.fromBitmap(source.bitmap),
-                source.visible, source.opacity)
+                source.visible, source.opacity, source.blendMode, source.locked)
         }
         layers.forEach { it.tiles.release() }
         layers.clear()
