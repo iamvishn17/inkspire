@@ -161,8 +161,7 @@ internal object InkDocumentFormat {
                 val buffer = ByteArray(32 * 1024)
                 while (true) {
                     val entry = zip.nextEntry ?: break
-                    var count: Int
-                    while (zip.read(buffer).also { count = it } != -1) { }
+                    while (zip.read(buffer) != -1) { }
                     zip.closeEntry()
                 }
             }
@@ -245,6 +244,7 @@ internal object InkDocumentFormat {
         var layers: MutableList<TiledLayer>? = null
         var selectedLayerId: String? = null
         var totalBytes = 0L
+        val seenTileEntries = HashSet<String>()
         ZipInputStream(input).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
@@ -304,9 +304,12 @@ internal object InkDocumentFormat {
                     val tileY = match.groupValues[3].toInt()
                     val targetLayers = layers ?: error("Missing layer metadata.")
                     require(layerIndex in targetLayers.indices)
-                    val expectedWidth = min(TILE_SIZE, docMetadata.width - tileX * TILE_SIZE)
-                    val expectedHeight = min(TILE_SIZE, docMetadata.height - tileY * TILE_SIZE)
-                    require(expectedWidth > 0 && expectedHeight > 0) { "Tile lies outside the canvas." }
+                    val tileLeft = tileX.toLong() * TILE_SIZE
+                    val tileTop = tileY.toLong() * TILE_SIZE
+                    require(tileLeft < docMetadata.width && tileTop < docMetadata.height) { "Tile lies outside the canvas." }
+                    val expectedWidth = min(TILE_SIZE.toLong(), docMetadata.width.toLong() - tileLeft).toInt()
+                    val expectedHeight = min(TILE_SIZE.toLong(), docMetadata.height.toLong() - tileTop).toInt()
+                    require(seenTileEntries.add(name)) { "Duplicate tile entry: $name" }
                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                     require(bounds.outWidth == expectedWidth && bounds.outHeight == expectedHeight) {
