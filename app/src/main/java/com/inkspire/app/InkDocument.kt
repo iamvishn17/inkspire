@@ -33,7 +33,7 @@ internal object InkDocumentFormat {
     const val CURRENT_VERSION = 1
     const val TILE_SIZE = 512
     const val MAX_DIMENSION = 100_000
-    const val MAX_PIXELS = 250_000_000L
+    const val MAX_PIXELS = 40_000_000L
     private const val MAX_ARCHIVE_ENTRY_BYTES = 128L * 1024L * 1024L
     private const val MAX_TOTAL_UNCOMPRESSED_BYTES = 1024L * 1024L * 1024L
 
