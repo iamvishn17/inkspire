@@ -28,6 +28,22 @@ internal object InkDocumentBridge {
         InkDocumentFormat.write(InkDocumentFormat.Document(metadata, nativeLayers))
     }
 
+    fun writeAtomically(layers: List<PsdLayer>, composite: Bitmap, name: String, target: java.io.File, dpi: Int = 300, unit: String = "px") {
+        val document = InkDocumentFormat.Document(
+            InkDocumentFormat.Metadata(
+                name = name.substringBeforeLast('.', name).ifBlank { "Untitled" },
+                width = composite.width,
+                height = composite.height,
+                dpi = dpi.coerceIn(1, 9600),
+                unit = unit
+            ),
+            layers.mapIndexed { index, layer ->
+                InkDocumentFormat.Layer("layer-${index + 1}", layer.name, layer.visible, layer.opacity, bitmap = layer.bitmap)
+            }
+        )
+        InkDocumentFormat.writeAtomically(document, target)
+    }
+
     fun writeToUri(context: Context, uri: Uri, layers: List<PsdLayer>, composite: Bitmap, name: String, dpi: Int = 300, unit: String = "px") {
         val extension = uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase()
         if (extension == "ink") {
