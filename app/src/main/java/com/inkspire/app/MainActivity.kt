@@ -441,15 +441,29 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                         }
                     },
                     onExport = { uri, mime ->
-                        surface?.snapshot()?.let { snap ->
-                            context.contentResolver.openOutputStream(uri)?.use { output ->
-                                when (mime) {
-                                    "image/vnd.adobe.photoshop" -> PsdCodec.writeLayers(surface?.layerData() ?: emptyList(), snap, output)
-                                    "image/tiff" -> PsdCodec.writeTiff(snap, output)
-                                    "image/jpeg" -> snap.compress(Bitmap.CompressFormat.JPEG, 95, output)
-                                    "image/webp" -> snap.compress(Bitmap.CompressFormat.WEBP, 95, output)
-                                    else -> snap.compress(Bitmap.CompressFormat.PNG, 100, output)
+                        val view = surface
+                        if (view != null) {
+                            val currentLayerOnly = mime == "application/x-inkspire-current-layer-png"
+                            val exportBitmap = if (currentLayerOnly) view.currentLayerBitmap() else view.snapshot()
+                            try {
+                                context.contentResolver.openOutputStream(uri)?.use { output ->
+                                    when (mime) {
+                                        "image/vnd.adobe.photoshop" -> {
+                                            val exportLayers = view.layerData()
+                                            try {
+                                                PsdCodec.writeLayers(exportLayers, exportBitmap, output)
+                                            } finally {
+                                                exportLayers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
+                                            }
+                                        }
+                                        "image/tiff" -> PsdCodec.writeTiff(exportBitmap, output)
+                                        "image/jpeg" -> exportBitmap.compress(Bitmap.CompressFormat.JPEG, 95, output)
+                                        "image/webp" -> exportBitmap.compress(Bitmap.CompressFormat.WEBP, 95, output)
+                                        else -> exportBitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+                                    }
                                 }
+                            } finally {
+                                if (!exportBitmap.isRecycled) exportBitmap.recycle()
                             }
                         }
                     },
@@ -920,6 +934,8 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     }
 
     fun snapshot(): Bitmap = makeComposite()
+
+    fun currentLayerBitmap(): Bitmap = activeLayer.tiles.toBitmap()
 
     fun layerData(): List<PsdLayer> =
         layers.map { PsdLayer(it.name, it.tiles.toBitmap(), it.visible, it.opacity) }
