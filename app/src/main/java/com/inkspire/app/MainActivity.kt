@@ -1267,15 +1267,17 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     }
 
     fun mergeBitmap(source: Bitmap) {
-        val fitted = Bitmap.createBitmap(documentWidth, documentHeight, Bitmap.Config.ARGB_8888)
-        val scale = minOf(documentWidth.toFloat() / source.width, documentHeight.toFloat() / source.height)
-        val w = source.width * scale
-        val h = source.height * scale
-        NativeCanvas(fitted).drawBitmap(source, null, android.graphics.RectF((documentWidth - w) / 2f, (documentHeight - h) / 2f, (documentWidth + w) / 2f, (documentHeight + h) / 2f), bitmapPaint)
-        if (!source.isRecycled) source.recycle()
+        if (documentWidth.toLong() * documentHeight.toLong() * (layers.size + 1L) > InkDocumentFormat.MAX_PIXELS) {
+            if (!source.isRecycled) source.recycle()
+            return
+        }
+        val importedTiles = try {
+            TileBitmapStore.fromBitmapFitted(source, documentWidth, documentHeight)
+        } finally {
+            if (!source.isRecycled) source.recycle()
+        }
         saveHistoryState()
-        val layer = CanvasLayer(nextLayerId++, "Imported layer", TileBitmapStore.fromBitmap(fitted))
-        fitted.recycle()
+        val layer = CanvasLayer(nextLayerId++, "Imported layer", importedTiles)
         layers.add(layer)
         selectedLayerId = layer.id
         publishLayers()
