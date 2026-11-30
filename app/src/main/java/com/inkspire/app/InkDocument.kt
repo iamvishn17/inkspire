@@ -34,6 +34,7 @@ internal object InkDocumentFormat {
     const val TILE_SIZE = 512
     const val MAX_DIMENSION = 100_000
     const val MAX_PIXELS = 40_000_000L
+    private const val MAX_TILE_ENTRIES = 8192
     private const val MAX_ARCHIVE_ENTRY_BYTES = 128L * 1024L * 1024L
     private const val MAX_TOTAL_UNCOMPRESSED_BYTES = 1024L * 1024L * 1024L
 
@@ -106,11 +107,18 @@ internal object InkDocumentFormat {
         require(metadata.name.isNotBlank())
         require(metadata.width in 1..MAX_DIMENSION && metadata.height in 1..MAX_DIMENSION)
         require(metadata.dpi in 1..9600 && metadata.unit in setOf("px", "in", "cm", "mm"))
+        require(metadata.colorSpace == "sRGB") { "Only sRGB documents are currently supported." }
         require(document.layers.isNotEmpty() && document.layers.size <= 2000)
         require(metadata.width.toLong() * metadata.height.toLong() * document.layers.size.toLong() <= MAX_PIXELS)
+        val layerIds = document.layers.map { it.id }
+        require(layerIds.all { it.isNotBlank() } && layerIds.toSet().size == layerIds.size) { "Layer IDs must be unique and non-empty." }
+        require(document.selectedLayerId == null || document.selectedLayerId in layerIds) { "Selected layer does not exist." }
+        require(document.layers.sumOf { it.tiles.allocatedTileCount() } <= MAX_TILE_ENTRIES) { "Document contains too many allocated tiles." }
+        val blendModes = setOf("normal", "multiply", "screen", "overlay", "darken", "lighten", "add")
         document.layers.forEach {
             require(it.name.isNotBlank() && it.name.length <= 256)
             require(it.opacity.isFinite() && it.opacity in 0f..1f)
+            require(it.blendMode in blendModes) { "Unsupported layer blend mode: ${it.blendMode}" }
             require(it.tiles.width == metadata.width && it.tiles.height == metadata.height)
         }
 
@@ -245,6 +253,7 @@ internal object InkDocumentFormat {
         var selectedLayerId: String? = null
         var totalBytes = 0L
         val seenTileEntries = HashSet<String>()
+        var tileEntryCount = 0
         ZipInputStream(input).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
@@ -281,6 +290,18 @@ internal object InkDocumentFormat {
                     require(parsedMetadata.dpi in 1..9600 && parsedMetadata.unit in setOf("px", "in", "cm", "mm"))
                     require(parsedMetadata.tileSize == TILE_SIZE)
                     require(layerJson.length() in 1..2000)
+                    require(parsedMetadata.name.isNotBlank() && parsedMetadata.name.length <= 256)
+                    require(parsedMetadata.colorSpace == "sRGB")
+                    val ids = (0 until layerJson.length()).map { layerJson.getJSONObject(it).optString("id") }
+                    require(ids.all { it.isNotBlank() } && ids.toSet().size == ids.size) { "Layer IDs must be unique and non-empty." }
+                    val supportedBlendModes = setOf("normal", "multiply", "screen", "overlay", "darken", "lighten", "add")
+                    for (index in 0 until layerJson.length()) {
+                        val item = layerJson.getJSONObject(index)
+                        require(item.optString("name").isNotBlank() && item.optString("name").length <= 256)
+                        val opacity = item.optDouble("opacity", 1.0)
+                        require(opacity.isFinite() && opacity in 0.0..1.0)
+                        require(item.optString("blendMode", "normal") in supportedBlendModes)
+                    }
                     metadata = parsedMetadata
                     layers = MutableList(layerJson.length()) { index ->
                         val item = layerJson.getJSONObject(index)
@@ -295,6 +316,7 @@ internal object InkDocumentFormat {
                         )
                     }
                     selectedLayerId = root.optString("selectedLayerId").takeIf { it.isNotBlank() }
+                    require(selectedLayerId == null || selectedLayerId in ids) { "Selected layer does not exist." }
                 } else if (name.startsWith("layers/") && name.endsWith(".png")) {
                     val docMetadata = metadata ?: error("The .ink manifest must appear before its tile data.")
                     val match = Regex("^layers/(\\d+)/tiles/(\\d+)_(\\d+)\\.png$").matchEntire(name)
@@ -310,6 +332,8 @@ internal object InkDocumentFormat {
                     val expectedWidth = min(TILE_SIZE.toLong(), docMetadata.width.toLong() - tileLeft).toInt()
                     val expectedHeight = min(TILE_SIZE.toLong(), docMetadata.height.toLong() - tileTop).toInt()
                     require(seenTileEntries.add(name)) { "Duplicate tile entry: $name" }
+                    tileEntryCount += 1
+                    require(tileEntryCount <= MAX_TILE_ENTRIES) { "Document contains too many allocated tiles." }
                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                     require(bounds.outWidth == expectedWidth && bounds.outHeight == expectedHeight) {
