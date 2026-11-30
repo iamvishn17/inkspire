@@ -17,7 +17,10 @@ internal enum class TileTransform { ROTATE_CW, FLIP_HORIZONTAL, FLIP_VERTICAL }
 internal class TileDelta internal constructor(
     internal val before: Map<Long, Bitmap?>,
     internal val after: Map<Long, Bitmap?>
-)
+) {
+    val memoryBytes: Long
+        get() = (before.values + after.values).sumOf { it?.allocationByteCount?.toLong() ?: 0L }
+}
 
 internal class TileEditTransaction internal constructor() {
     internal val before = LinkedHashMap<Long, Bitmap?>()
@@ -190,7 +193,7 @@ internal class TileBitmapStore(
         for (ty in minY..maxY) for (tx in minX..maxX) {
             val tileKey = key(tx, ty)
             if (edit != null && !edit.before.containsKey(tileKey)) {
-                edit.before[tileKey] = tiles[tileKey]?.copy(Bitmap.Config.ARGB_8888, false)
+                edit.before[tileKey] = tileAt(tileKey)?.copy(Bitmap.Config.ARGB_8888, false)
             }
             val tile = obtain(tx, ty, true) ?: continue
             val canvas = Canvas(tile)
@@ -285,6 +288,7 @@ internal class TileBitmapStore(
 
     fun replaceWith(other: TileBitmapStore) {
         require(width == other.width && height == other.height)
+        if (other === this) return
         release()
         other.forEachAllocatedTile { tx, ty, bitmap ->
             putTile(tx, ty, bitmap.copy(Bitmap.Config.ARGB_8888, false))
@@ -319,7 +323,7 @@ internal class TileBitmapStore(
                 if (tilePixels.none { (it ushr 24) != 0 }) continue
                 val tile = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                 tile.setPixels(tilePixels, 0, w, 0, 0, w, h)
-                store.tiles[store.key(tx, ty)] = tile
+                store.putTile(tx, ty, tile)
             }
             return store
         }
