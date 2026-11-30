@@ -524,6 +524,8 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                             activeUnit = recovered.metadata.unit
                             activeDocumentName = recovered.metadata.name
                             hasUnsavedChanges = true
+                            autosaveHandler.removeCallbacks(autosaveTask)
+                            autosaveHandler.postDelayed(autosaveTask, 1200L)
                             recovered.layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
                         }
                         autosaveStore.discard(pendingRecovery!!)
@@ -1007,7 +1009,6 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         offsetX = 0f
         offsetY = 0f
         publishLayers()
-        onContentChanged?.invoke()
         invalidate()
     }
 
@@ -1031,7 +1032,6 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         sourceLayers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
         selectedLayerId = layers.last().id
         publishLayers()
-        onContentChanged?.invoke()
         invalidate()
     }
 
@@ -1047,7 +1047,6 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         layers.add(CanvasLayer(id, "Layer 1", fitted))
         selectedLayerId = id
         publishLayers()
-        onContentChanged?.invoke()
         invalidate()
     }
 
