@@ -101,7 +101,7 @@ private fun InkspireApp() {
                 else -> WorkspaceScreen(
                     name = projectName,
                     onBack = { screen = "home" },
-                    onNewDocument = { showCreate = true },
+                    onNewDocument = { screen = "home"; showCreate = true },
                     onSave = { bitmap ->
                         val safe = projectName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "Artwork" }
                         val file = File(context.filesDir, "$safe.psd")
