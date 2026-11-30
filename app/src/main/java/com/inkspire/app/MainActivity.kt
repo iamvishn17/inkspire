@@ -198,7 +198,7 @@ private fun NewDocumentDialog(onDismiss: () -> Unit, onCreate: (String, Int, Int
                 }
                 Text("Resolution (DPI)", color = TextMuted, fontSize = 11.sp)
                 DarkField(dpi, { dpi = it }, "300")
-                Text("Canvas: transparent • Default format: PSD", color = TextMuted, fontSize = 10.sp)
+                Text("Canvas: transparent • Default format: .ink", color = TextMuted, fontSize = 10.sp)
             }
         },
         confirmButton = {
