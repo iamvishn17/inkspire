@@ -235,6 +235,99 @@ internal object InkDocumentFormat {
         zip.flush()
     }
 
+    /**
+     * Opens a native archive into sparse tile stores. Encoded tile entries are
+     * decoded one at a time and retained as individual tiles; no full-canvas
+     * layer bitmap is allocated.
+     */
+    fun readTiled(input: InputStream): TiledDocument {
+        var metadata: Metadata? = null
+        var layers: MutableList<TiledLayer>? = null
+        var selectedLayerId: String? = null
+        var totalBytes = 0L
+        ZipInputStream(input).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                require(!entry.isDirectory) { "Unexpected directory entry in .ink archive." }
+                val name = entry.name
+                require(!name.startsWith("/") && !name.contains("..") && !name.contains('\\')) {
+                    "Unsafe path in .ink archive."
+                }
+                val bytes = zip.readBounded(MAX_ARCHIVE_ENTRY_BYTES)
+                totalBytes += bytes.size
+                require(totalBytes <= MAX_TOTAL_UNCOMPRESSED_BYTES) { "Inkspire document is too large to open safely." }
+
+                if (name == "manifest.json") {
+                    require(metadata == null) { "Duplicate document manifest." }
+                    val root = JSONObject(String(bytes, Charsets.UTF_8))
+                    require(root.optString("format") == FORMAT_NAME) { "This is not an Inkspire document." }
+                    val version = root.optInt("formatVersion", -1)
+                    require(version in 1..CURRENT_VERSION) { "This .ink document was created by a newer or unsupported Inkspire version." }
+                    val d = root.getJSONObject("document")
+                    val rendering = root.getJSONObject("rendering")
+                    val parsedMetadata = Metadata(
+                        name = d.optString("name", "Untitled"),
+                        width = d.getInt("width"),
+                        height = d.getInt("height"),
+                        dpi = d.optInt("dpi", 300),
+                        unit = d.optString("unit", "px"),
+                        colorSpace = d.optString("colorSpace", "sRGB"),
+                        background = d.optString("background", "transparent"),
+                        tileSize = rendering.optInt("tileSize", TILE_SIZE)
+                    )
+                    val layerJson = root.getJSONArray("layers")
+                    require(parsedMetadata.width in 1..MAX_DIMENSION && parsedMetadata.height in 1..MAX_DIMENSION)
+                    require(parsedMetadata.width.toLong() * parsedMetadata.height.toLong() * layerJson.length().toLong() <= MAX_PIXELS)
+                    require(parsedMetadata.dpi in 1..9600 && parsedMetadata.unit in setOf("px", "in", "cm", "mm"))
+                    require(parsedMetadata.tileSize == TILE_SIZE)
+                    require(layerJson.length() in 1..2000)
+                    metadata = parsedMetadata
+                    layers = MutableList(layerJson.length()) { index ->
+                        val item = layerJson.getJSONObject(index)
+                        TiledLayer(
+                            id = item.optString("id").ifBlank { UUID.randomUUID().toString() },
+                            name = item.optString("name", "Layer ${index + 1}"),
+                            visible = item.optBoolean("visible", true),
+                            opacity = item.optDouble("opacity", 1.0).toFloat(),
+                            blendMode = item.optString("blendMode", "normal"),
+                            locked = item.optBoolean("locked", false),
+                            tiles = TileBitmapStore(parsedMetadata.width, parsedMetadata.height)
+                        )
+                    }
+                    selectedLayerId = root.optString("selectedLayerId").takeIf { it.isNotBlank() }
+                } else if (name.startsWith("layers/") && name.endsWith(".png")) {
+                    val docMetadata = metadata ?: error("The .ink manifest must appear before its tile data.")
+                    val match = Regex("^layers/(\\d+)/tiles/(\\d+)_(\\d+)\\.png$").matchEntire(name)
+                        ?: error("Invalid tile entry path.")
+                    val layerIndex = match.groupValues[1].toInt()
+                    val tileX = match.groupValues[2].toInt()
+                    val tileY = match.groupValues[3].toInt()
+                    val targetLayers = layers ?: error("Missing layer metadata.")
+                    require(layerIndex in targetLayers.indices)
+                    val expectedWidth = min(TILE_SIZE, docMetadata.width - tileX * TILE_SIZE)
+                    val expectedHeight = min(TILE_SIZE, docMetadata.height - tileY * TILE_SIZE)
+                    require(expectedWidth > 0 && expectedHeight > 0) { "Tile lies outside the canvas." }
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    require(bounds.outWidth == expectedWidth && bounds.outHeight == expectedHeight) {
+                        "Tile dimensions do not match the document manifest."
+                    }
+                    val tile = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        ?: error("Invalid tile data: $name")
+                    targetLayers[layerIndex].tiles.putTile(tileX, tileY, tile)
+                }
+                zip.closeEntry()
+            }
+        }
+        val finalMetadata = metadata ?: error("This .ink file has no document manifest.")
+        val finalLayers = layers ?: error("This .ink file has no layer data.")
+        finalLayers.forEach {
+            require(it.name.isNotBlank() && it.name.length <= 256)
+            require(it.opacity.isFinite() && it.opacity in 0f..1f)
+        }
+        return TiledDocument(finalMetadata, finalLayers, selectedLayerId)
+    }
+
     fun read(input: InputStream): Document {
         val entries = LinkedHashMap<String, ByteArray>()
         var total = 0L
