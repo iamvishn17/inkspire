@@ -10,6 +10,8 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 
+internal enum class TileTransform { ROTATE_CW, FLIP_HORIZONTAL, FLIP_VERTICAL }
+
 /** Before/after tile copies for one edit operation. Null means the tile did not exist. */
 internal class TileDelta internal constructor(
     internal val before: Map<Long, Bitmap?>,
@@ -186,6 +188,53 @@ internal class TileBitmapStore(
         for (y in 0 until rows) for (x in 0 until columns) {
             obtain(x, y, true)?.eraseColor(color)
         }
+    }
+
+    /**
+     * Repositions allocated pixels into a new sparse store. No full-canvas
+     * bitmap is created; only tiles containing non-transparent pixels exist.
+     */
+    fun transformed(operation: TileTransform): TileBitmapStore {
+        val targetWidth = if (operation == TileTransform.ROTATE_CW) height else width
+        val targetHeight = if (operation == TileTransform.ROTATE_CW) width else height
+        val result = TileBitmapStore(targetWidth, targetHeight, tileSize)
+        val buffers = LinkedHashMap<Long, IntArray>()
+        fun writePixel(x: Int, y: Int, color: Int) {
+            if ((color ushr 24) == 0) return
+            val tx = x / tileSize
+            val ty = y / tileSize
+            val k = result.key(tx, ty)
+            val tileWidth = result.tileWidth(tx)
+            val tileHeight = result.tileHeight(ty)
+            val pixels = buffers.getOrPut(k) { IntArray(tileWidth * tileHeight) }
+            pixels[(y - ty * tileSize) * tileWidth + (x - tx * tileSize)] = color
+        }
+        forEachAllocatedTile { tx, ty, bitmap ->
+            val pixels = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            for (localY in 0 until bitmap.height) {
+                val sourceY = ty * tileSize + localY
+                for (localX in 0 until bitmap.width) {
+                    val color = pixels[localY * bitmap.width + localX]
+                    if ((color ushr 24) == 0) continue
+                    val sourceX = tx * tileSize + localX
+                    val (targetX, targetY) = when (operation) {
+                        TileTransform.ROTATE_CW -> height - 1 - sourceY to sourceX
+                        TileTransform.FLIP_HORIZONTAL -> width - 1 - sourceX to sourceY
+                        TileTransform.FLIP_VERTICAL -> sourceX to height - 1 - sourceY
+                    }
+                    writePixel(targetX, targetY, color)
+                }
+            }
+        }
+        buffers.forEach { (key, pixels) ->
+            val tx = result.tileX(key)
+            val ty = result.tileY(key)
+            val bitmap = Bitmap.createBitmap(result.tileWidth(tx), result.tileHeight(ty), Bitmap.Config.ARGB_8888)
+            bitmap.setPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            result.putTile(tx, ty, bitmap)
+        }
+        return result
     }
 
     fun deepCopy(): TileBitmapStore {
