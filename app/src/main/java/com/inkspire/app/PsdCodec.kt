@@ -167,6 +167,97 @@ internal object PsdCodec {
         out.flush()
     }
 
+    /** Reads the uncompressed, full-canvas layer records written by Inkspire's PSD writer. */
+    fun readLayers(input: java.io.InputStream): List<PsdLayer> {
+        val bytes = input.readBytes()
+        val data = java.io.DataInputStream(java.io.ByteArrayInputStream(bytes))
+        fun skipFully(stream: java.io.DataInputStream, amount: Int) {
+            require(amount >= 0)
+            var remaining = amount
+            while (remaining > 0) {
+                val skipped = stream.skipBytes(remaining)
+                require(skipped > 0) { "Unexpected end of PSD data." }
+                remaining -= skipped
+            }
+        }
+        val signature = ByteArray(4); data.readFully(signature)
+        require(String(signature, Charsets.US_ASCII) == "8BPS" && data.readUnsignedShort() == 1)
+        skipFully(data, 6)
+        val channels = data.readUnsignedShort()
+        val height = data.readInt()
+        val width = data.readInt()
+        require(width in 1..30000 && height in 1..30000 && width.toLong() * height.toLong() <= 100_000_000L)
+        require(data.readUnsignedShort() == 8 && data.readUnsignedShort() == 3 && channels in 3..4)
+        val colorModeLength = data.readInt(); skipFully(data, colorModeLength)
+        val resourcesLength = data.readInt(); skipFully(data, resourcesLength)
+        val layerMaskLength = data.readInt()
+        require(layerMaskLength in 4..bytes.size)
+        val layerMaskBytes = ByteArray(layerMaskLength); data.readFully(layerMaskBytes)
+        val section = java.io.DataInputStream(java.io.ByteArrayInputStream(layerMaskBytes))
+        val layerInfoLength = section.readInt()
+        if (layerInfoLength <= 2) return emptyList()
+        val layerInfoBytes = ByteArray(layerInfoLength); section.readFully(layerInfoBytes)
+        val info = java.io.DataInputStream(java.io.ByteArrayInputStream(layerInfoBytes))
+        val signedCount = info.readShort().toInt()
+        val count = kotlin.math.abs(signedCount)
+        if (count == 0 || count > 1000) return emptyList()
+        data class Record(val name: String, val top: Int, val left: Int, val bottom: Int, val right: Int,
+                          val opacity: Float, val visible: Boolean, val channelInfo: List<Pair<Int, Int>>)
+        val records = ArrayList<Record>(count)
+        repeat(count) {
+            val top = info.readInt(); val left = info.readInt()
+            val bottom = info.readInt(); val right = info.readInt()
+            val channelCount = info.readUnsignedShort()
+            val channelInfo = ArrayList<Pair<Int, Int>>(channelCount)
+            repeat(channelCount) { channelInfo.add(info.readShort().toInt() to info.readInt()) }
+            val blendSignature = ByteArray(4); info.readFully(blendSignature)
+            val blendKey = ByteArray(4); info.readFully(blendKey)
+            val opacity = info.readUnsignedByte() / 255f
+            info.readUnsignedByte()
+            val flags = info.readUnsignedByte()
+            info.readUnsignedByte()
+            val extraLength = info.readInt()
+            require(extraLength >= 8)
+            val extra = ByteArray(extraLength); info.readFully(extra)
+            val extraIn = java.io.DataInputStream(java.io.ByteArrayInputStream(extra))
+            val maskLength = extraIn.readInt(); skipFully(extraIn, maskLength)
+            val blendRangesLength = extraIn.readInt(); skipFully(extraIn, blendRangesLength)
+            val nameLength = extraIn.readUnsignedByte()
+            val nameBytes = ByteArray(nameLength); extraIn.readFully(nameBytes)
+            val name = String(nameBytes, Charsets.US_ASCII).ifBlank { "Layer ${it + 1}" }
+            records.add(Record(name, top, left, bottom, right, opacity, flags and 0x02 == 0, channelInfo))
+        }
+        val decoded = ArrayList<PsdLayer>(count)
+        for (record in records) {
+            val layerWidth = record.right - record.left
+            val layerHeight = record.bottom - record.top
+            require(layerWidth == width && layerHeight == height && record.left == 0 && record.top == 0) {
+                "PSD contains positioned or cropped layers not supported by this reader."
+            }
+            val pixelCount = width * height
+            val planes = HashMap<Int, ByteArray>()
+            for ((channelId, channelLength) in record.channelInfo) {
+                require(channelLength >= 2 && channelLength <= pixelCount + 2)
+                val compression = info.readUnsignedShort()
+                require(compression == 0) { "Compressed PSD layer channels are not supported by this reader." }
+                val plane = ByteArray(channelLength - 2)
+                info.readFully(plane)
+                if (channelId in -1..2) planes[channelId] = plane
+            }
+            val alpha = planes[-1]
+            val red = planes[0] ?: ByteArray(pixelCount)
+            val green = planes[1] ?: ByteArray(pixelCount)
+            val blue = planes[2] ?: ByteArray(pixelCount)
+            val pixels = IntArray(pixelCount) { i ->
+                val a = alpha?.getOrNull(i)?.toInt()?.and(0xff) ?: 255
+                (a shl 24) or ((red[i].toInt() and 0xff) shl 16) or
+                    ((green[i].toInt() and 0xff) shl 8) or (blue[i].toInt() and 0xff)
+            }
+            decoded.add(PsdLayer(record.name, Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888), record.visible, record.opacity))
+        }
+        return decoded.asReversed()
+    }
+
     /** Reads the raw composite channel data from simple 8-bit RGB PSD files. */
     fun readFlattened(input: java.io.InputStream): Bitmap {
         val data = java.io.DataInputStream(input)
