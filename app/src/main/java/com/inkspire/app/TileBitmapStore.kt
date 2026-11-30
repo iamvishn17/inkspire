@@ -10,6 +10,17 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 
+/** Before/after tile copies for one edit operation. Null means the tile did not exist. */
+internal class TileDelta internal constructor(
+    internal val before: Map<Long, Bitmap?>,
+    internal val after: Map<Long, Bitmap?>
+)
+
+internal class TileEditTransaction internal constructor() {
+    internal val before = LinkedHashMap<Long, Bitmap?>()
+    internal var completed = false
+}
+
 /**
  * Sparse, in-memory tile storage for a single Inkspire layer.
  *
@@ -73,8 +84,34 @@ internal class TileBitmapStore(
         return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { tiles[k] = it }
     }
 
+    fun beginEdit(): TileEditTransaction = TileEditTransaction()
+
+    fun finishEdit(edit: TileEditTransaction): TileDelta {
+        check(!edit.completed)
+        edit.completed = true
+        val after = LinkedHashMap<Long, Bitmap?>()
+        edit.before.keys.forEach { k ->
+            after[k] = tiles[k]?.copy(Bitmap.Config.ARGB_8888, false)
+        }
+        return TileDelta(edit.before.toMap(), after.toMap())
+    }
+
+    fun applyDelta(delta: TileDelta, useAfter: Boolean) {
+        val values = if (useAfter) delta.after else delta.before
+        values.forEach { (k, bitmap) ->
+            tiles.remove(k)?.let { if (!it.isRecycled) it.recycle() }
+            if (bitmap != null && !bitmap.isRecycled) {
+                tiles[k] = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+            }
+        }
+    }
+
+    fun releaseDelta(delta: TileDelta) {
+        (delta.before.values + delta.after.values).forEach { if (it != null && !it.isRecycled) it.recycle() }
+    }
+
     /** Draws a document-coordinate path only into the tiles intersecting its stroked bounds. */
-    fun drawPath(path: Path, paint: Paint) {
+    fun drawPath(path: Path, paint: Paint, edit: TileEditTransaction? = null) {
         val bounds = RectF()
         path.computeBounds(bounds, true)
         val padding = max(1f, paint.strokeWidth / 2f + 2f)
@@ -86,6 +123,10 @@ internal class TileBitmapStore(
         if (maxX < minX || maxY < minY) return
 
         for (ty in minY..maxY) for (tx in minX..maxX) {
+            val tileKey = key(tx, ty)
+            if (edit != null && !edit.before.containsKey(tileKey)) {
+                edit.before[tileKey] = tiles[tileKey]?.copy(Bitmap.Config.ARGB_8888, false)
+            }
             val tile = obtain(tx, ty, true) ?: continue
             val canvas = Canvas(tile)
             canvas.save()
