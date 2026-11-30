@@ -10,7 +10,9 @@ import java.io.OutputStream
  * The current drawing engine owns one bitmap, so the file contains one genuine
  * editable PSD layer. A multi-layer PSD model will be added with the full layer engine.
  */
-internal data class PsdLayer(val name: String, val bitmap: Bitmap, val visible: Boolean = true, val opacity: Float = 1f)\n\ninternal object PsdCodec {
+internal data class PsdLayer(val name: String, val bitmap: Bitmap, val visible: Boolean = true, val opacity: Float = 1f)
+
+internal object PsdCodec {
     fun writeFlattened(bitmap: Bitmap, output: OutputStream) {
         require(bitmap.width in 1..30000 && bitmap.height in 1..30000) {
             "PSD dimensions must be between 1 and 30,000 pixels."
