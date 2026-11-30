@@ -134,6 +134,24 @@ internal class TileBitmapStore(
 
     fun beginEdit(): TileEditTransaction = TileEditTransaction()
 
+    private fun captureBefore(edit: TileEditTransaction, tileKey: Long) {
+        if (!edit.before.containsKey(tileKey)) {
+            edit.before[tileKey] = tileAt(tileKey)?.copy(Bitmap.Config.ARGB_8888, false)
+        }
+    }
+
+    fun beginFullEdit(includeEmptyTiles: Boolean = false): TileEditTransaction {
+        val edit = beginEdit()
+        val keys = (tiles.keys + compressedTiles.keys).distinct()
+        keys.forEach { captureBefore(edit, it) }
+        if (includeEmptyTiles) {
+            val columns = ceil(width / tileSize.toDouble()).toInt()
+            val rows = ceil(height / tileSize.toDouble()).toInt()
+            for (y in 0 until rows) for (x in 0 until columns) captureBefore(edit, key(x, y))
+        }
+        return edit
+    }
+
     fun finishEdit(edit: TileEditTransaction): TileDelta {
         check(!edit.completed)
         edit.completed = true
@@ -192,9 +210,7 @@ internal class TileBitmapStore(
 
         for (ty in minY..maxY) for (tx in minX..maxX) {
             val tileKey = key(tx, ty)
-            if (edit != null && !edit.before.containsKey(tileKey)) {
-                edit.before[tileKey] = tileAt(tileKey)?.copy(Bitmap.Config.ARGB_8888, false)
-            }
+            if (edit != null) captureBefore(edit, tileKey)
             val tile = obtain(tx, ty, true) ?: continue
             val canvas = Canvas(tile)
             canvas.save()
@@ -219,14 +235,19 @@ internal class TileBitmapStore(
         }
     }
 
-    fun clear() {
+    fun clear(edit: TileEditTransaction? = null) {
+        if (edit != null) {
+            (tiles.keys + compressedTiles.keys).distinct().forEach { captureBefore(edit, it) }
+        }
         release()
     }
 
-    fun fill(color: Int) {
+    fun fill(color: Int, edit: TileEditTransaction? = null) {
         val columns = ceil(width / tileSize.toDouble()).toInt()
         val rows = ceil(height / tileSize.toDouble()).toInt()
         for (y in 0 until rows) for (x in 0 until columns) {
+            val k = key(x, y)
+            if (edit != null) captureBefore(edit, k)
             obtain(x, y, true)?.eraseColor(color)
         }
     }
