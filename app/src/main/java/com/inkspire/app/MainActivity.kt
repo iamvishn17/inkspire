@@ -1078,7 +1078,26 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     }
 
     fun rotateCanvas90() {
-        transformCanvas(android.graphics.Matrix().apply { setRotate(90f, documentWidth / 2f, documentHeight / 2f) })
+        saveHistoryState()
+        val oldWidth = documentWidth
+        val oldHeight = documentHeight
+        val matrix = android.graphics.Matrix().apply {
+            setValues(floatArrayOf(
+                0f, -1f, oldHeight.toFloat(),
+                1f, 0f, 0f,
+                0f, 0f, 1f
+            ))
+        }
+        layers.forEach { layer ->
+            val rotated = Bitmap.createBitmap(oldHeight, oldWidth, Bitmap.Config.ARGB_8888)
+            NativeCanvas(rotated).drawBitmap(layer.bitmap, matrix, bitmapPaint)
+            layer.bitmap.recycle()
+            layer.bitmap = rotated
+        }
+        documentWidth = oldHeight
+        documentHeight = oldWidth
+        onContentChanged?.invoke()
+        invalidate()
     }
 
     fun flipCanvasHorizontal() {
