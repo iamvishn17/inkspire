@@ -1208,6 +1208,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         require(document.layers.isNotEmpty())
         documentWidth = document.metadata.width
         documentHeight = document.metadata.height
+        documentBackground = document.metadata.background
         val prepared = document.layers.map { source ->
             CanvasLayer(nextLayerId++, source.name, TileBitmapStore.fromBitmap(source.bitmap),
                 source.visible, source.opacity, source.blendMode, source.locked)
@@ -1229,6 +1230,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         if (sourceLayers.isEmpty()) return
         documentWidth = sourceLayers.first().bitmap.width
         documentHeight = sourceLayers.first().bitmap.height
+        documentBackground = "white"
         require(sourceLayers.all { it.bitmap.width == documentWidth && it.bitmap.height == documentHeight }) {
             "Imported layers must share the same dimensions."
         }
@@ -1251,6 +1253,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     fun replaceBitmap(source: Bitmap) {
         documentWidth = source.width
         documentHeight = source.height
+        documentBackground = "white"
         val fitted = TileBitmapStore.fromBitmap(source)
         if (!source.isRecycled) source.recycle()
         layers.forEach { it.tiles.release() }
