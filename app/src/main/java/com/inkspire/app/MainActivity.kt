@@ -364,9 +364,10 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
     Column(Modifier.fillMaxSize().background(AppBg)) {
         // Desktop-style menu bar with a dedicated File dropdown.
         Column(Modifier.fillMaxWidth().background(Color(0xFF242529))) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).height(50.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("INKSPIRE", color = Accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
-                Spacer(Modifier.width(22.dp))
+            // Dedicated top menu strip; scroll only on narrower displays.
+            Row(Modifier.fillMaxWidth().height(46.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("INKSPIRE", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                Spacer(Modifier.width(12.dp))
                 InkspireFileMenu(
                     documentName = activeDocumentName,
                     onNew = onNewDocument,
@@ -550,19 +551,6 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                         }
                     }
                 }
-                Spacer(Modifier.width(12.dp))
-                Text(activeDocumentName, color = TextMuted, fontSize = 11.sp, maxLines = 1)
-                Spacer(Modifier.width(12.dp))
-                Text("Save", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable { surface?.let { view ->
-                        val snap = view.snapshot()
-                        val target = currentSaveUri
-                        if (target != null) saveToUri(target, view) else onSave(view.tiledDocument(activeDocumentName, activeDpi, activeUnit))
-                        updateLastSavedBitmap(snap)
-                        clearRecoveryCopies()
-                        hasUnsavedChanges = false
-                    } }.padding(7.dp))
-                Text("Home", color = TextMuted, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onBack).padding(7.dp))
             }
             Divider(color = Panel2, thickness = 1.dp)
         }
@@ -671,6 +659,18 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
             Text("−", color = TextMain, fontSize = 18.sp, modifier = Modifier.clickable { brushSize = (brushSize - 1f).coerceAtLeast(1f); surface?.setBrush(selectedColor, brushSize, selectedTool == "Eraser") }.padding(horizontal = 7.dp))
             Text("+", color = TextMain, fontSize = 18.sp, modifier = Modifier.clickable { brushSize = (brushSize + 1f).coerceAtMost(100f); surface?.setBrush(selectedColor, brushSize, selectedTool == "Eraser") }.padding(horizontal = 7.dp))
             Text("Undo", color = TextMuted, fontSize = 11.sp, modifier = Modifier.clickable { surface?.undo() }.padding(start = 12.dp))
+            Spacer(Modifier.width(14.dp))
+            Text(activeDocumentName, color = TextMuted, fontSize = 10.sp, maxLines = 1)
+            Text("Save", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clickable { surface?.let { view ->
+                    val snap = view.snapshot()
+                    val target = currentSaveUri
+                    if (target != null) saveToUri(target, view) else onSave(view.tiledDocument(activeDocumentName, activeDpi, activeUnit))
+                    updateLastSavedBitmap(snap)
+                    clearRecoveryCopies()
+                    hasUnsavedChanges = false
+                } }.padding(horizontal = 8.dp, vertical = 5.dp))
+            Text("Home", color = TextMuted, fontSize = 11.sp, modifier = Modifier.clickable(onClick = onBack).padding(horizontal = 6.dp))
         }
 
         Row(Modifier.weight(1f).fillMaxWidth()) {
