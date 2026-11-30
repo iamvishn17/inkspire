@@ -257,6 +257,18 @@ internal class TileBitmapStore(
         }
     }
 
+    private fun pruneTransparentTiles() {
+        val keys = (tiles.keys + compressedTiles.keys).distinct().toList()
+        keys.forEach { key ->
+            val tile = tileAt(key) ?: return@forEach
+            if (isTransparent(tile)) {
+                tiles.remove(key)
+                compressedTiles.remove(key)
+                if (!tile.isRecycled) tile.recycle()
+            }
+        }
+    }
+
     fun clear(edit: TileEditTransaction? = null) {
         if (edit != null) {
             (tiles.keys + compressedTiles.keys).distinct().forEach { captureBefore(edit, it) }
@@ -356,6 +368,7 @@ internal class TileBitmapStore(
                     if (!transformedTile.isRecycled && transformedTile !== bitmap) transformedTile.recycle()
                 }
             }
+            result.pruneTransparentTiles()
             return result
         } catch (error: Throwable) {
             result.release()
