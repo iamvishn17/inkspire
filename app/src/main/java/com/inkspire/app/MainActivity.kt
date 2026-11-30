@@ -280,39 +280,76 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onSave: (Bitmap) -
     }
 
     Column(Modifier.fillMaxSize().background(AppBg)) {
-        Row(Modifier.fillMaxWidth().height(46.dp).background(Panel).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("INKSPIRE", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
-            Spacer(Modifier.width(18.dp))
-            listOf("File", "Edit", "View", "Layer", "Select", "Filter").forEach { menu ->
-                Box {
-                    Text(menu, color = if (openMenu == menu) Accent else TextMain, fontSize = 12.sp,
-                        modifier = Modifier.clickable { openMenu = if (openMenu == menu) "" else menu }.padding(horizontal = 7.dp, vertical = 13.dp))
-                    DropdownMenu(expanded = openMenu == menu, onDismissRequest = { openMenu = "" }, modifier = Modifier.background(Panel)) {
-                        menuItems.forEach { item ->
-                            DropdownMenuItem(text = { Text(item, color = TextMain, fontSize = 13.sp) }, onClick = {
-                                when (item) {
-                                    "Save PNG" -> surface?.let { onSave(it.snapshot()) }
-                                    "Back to Home" -> onBack()
-                                    "Undo" -> surface?.undo()
-                                    "Redo" -> { }
-                                    "Toggle left tools" -> leftPanelVisible = !leftPanelVisible
-                                    "Toggle right panel" -> rightPanelVisible = !rightPanelVisible
-                                    "Reset workspace panels" -> { leftPanelVisible = true; rightPanelVisible = true }
-                                    "New layer", "Duplicate layer" -> layerCount++
-                                    "Delete layer" -> if (layerCount > 1) layerCount--
-                                }
-                                openMenu = ""
-                            })
+        // Dedicated desktop-style menu bar. Kept separate from the tool/options strip below.
+        Column(Modifier.fillMaxWidth().background(Color(0xFF242529))) {
+            Row(
+                Modifier.fillMaxWidth().height(50.dp).padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "INKSPIRE",
+                    color = Accent,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.6.sp
+                )
+                Spacer(Modifier.width(22.dp))
+                listOf("File", "Edit", "View", "Layer", "Select", "Filter").forEach { menu ->
+                    Box {
+                        Text(
+                            menu,
+                            color = if (openMenu == menu) Accent else TextMain,
+                            fontSize = 13.sp,
+                            fontWeight = if (openMenu == menu) FontWeight.SemiBold else FontWeight.Normal,
+                            modifier = Modifier
+                                .clickable { openMenu = if (openMenu == menu) "" else menu }
+                                .padding(horizontal = 10.dp, vertical = 15.dp)
+                        )
+                        DropdownMenu(
+                            expanded = openMenu == menu,
+                            onDismissRequest = { openMenu = "" },
+                            modifier = Modifier.background(Panel)
+                        ) {
+                            menuItems.forEach { item ->
+                                DropdownMenuItem(
+                                    text = { Text(item, color = TextMain, fontSize = 13.sp) },
+                                    onClick = {
+                                        when (item) {
+                                            "Save PNG" -> surface?.let { onSave(it.snapshot()) }
+                                            "Back to Home" -> onBack()
+                                            "Undo" -> surface?.undo()
+                                            "Redo" -> { }
+                                            "Toggle left tools" -> leftPanelVisible = !leftPanelVisible
+                                            "Toggle right panel" -> rightPanelVisible = !rightPanelVisible
+                                            "Reset workspace panels" -> { leftPanelVisible = true; rightPanelVisible = true }
+                                            "New layer", "Duplicate layer" -> layerCount++
+                                            "Delete layer" -> if (layerCount > 1) layerCount--
+                                        }
+                                        openMenu = ""
+                                    }
+                                )
+                            }
                         }
                     }
                 }
+                Spacer(Modifier.weight(1f))
+                Text(name, color = TextMuted, fontSize = 11.sp, maxLines = 1)
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    "Save",
+                    color = Accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable { surface?.let { onSave(it.snapshot()) } }.padding(7.dp)
+                )
+                Text(
+                    "Home",
+                    color = TextMuted,
+                    fontSize = 12.sp,
+                    modifier = Modifier.clickable(onClick = onBack).padding(7.dp)
+                )
             }
-            Spacer(Modifier.weight(1f))
-            Text(name, color = TextMuted, fontSize = 11.sp, maxLines = 1)
-            Spacer(Modifier.width(12.dp))
-            Text("Save", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clickable { surface?.let { onSave(it.snapshot()) } }.padding(6.dp))
-            Text("Home", color = TextMuted, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onBack).padding(6.dp))
+            Divider(color = Panel2, thickness = 1.dp)
         }
 
         Row(Modifier.fillMaxWidth().height(42.dp).background(Panel2).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
