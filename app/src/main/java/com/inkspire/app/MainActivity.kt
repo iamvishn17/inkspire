@@ -508,8 +508,8 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
 
 private class InkCanvasView(context: Context) : View(context) {
     private val documentSize = 2048f
-    private val bitmap = Bitmap.createBitmap(2048, 2048, Bitmap.Config.ARGB_8888)
-    private val canvas = NativeCanvas(bitmap)
+    private var bitmap = Bitmap.createBitmap(2048, 2048, Bitmap.Config.ARGB_8888)
+    private var canvas = NativeCanvas(bitmap)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -557,6 +557,30 @@ private class InkCanvasView(context: Context) : View(context) {
     }
 
     fun snapshot(): Bitmap = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+
+    fun replaceBitmap(source: Bitmap) {
+        val fitted = Bitmap.createBitmap(2048, 2048, Bitmap.Config.ARGB_8888)
+        val target = NativeCanvas(fitted)
+        val scale = minOf(2048f / source.width, 2048f / source.height)
+        val w = source.width * scale
+        val h = source.height * scale
+        val fittedPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        target.drawBitmap(source, null, android.graphics.RectF((2048f - w) / 2f, (2048f - h) / 2f, (2048f + w) / 2f, (2048f + h) / 2f), fittedPaint)
+        bitmap.recycle()
+        bitmap = fitted
+        canvas = NativeCanvas(bitmap)
+        undoStack.forEach { it.recycle() }
+        undoStack.clear()
+        invalidate()
+    }
+
+    fun mergeBitmap(source: Bitmap) {
+        val scale = minOf(2048f / source.width, 2048f / source.height)
+        val w = source.width * scale
+        val h = source.height * scale
+        canvas.drawBitmap(source, null, android.graphics.RectF((2048f - w) / 2f, (2048f - h) / 2f, (2048f + w) / 2f, (2048f + h) / 2f), bitmapPaint)
+        invalidate()
+    }
 
     fun undo() {
         if (undoStack.isNotEmpty()) {
