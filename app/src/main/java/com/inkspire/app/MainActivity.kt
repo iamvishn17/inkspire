@@ -71,6 +71,9 @@ private fun InkspireApp() {
     var screen by remember { mutableStateOf("home") }
     val accountId = ""
     var projectName by remember { mutableStateOf("Untitled") }
+    var projectWidth by remember { mutableIntStateOf(3000) }
+    var projectHeight by remember { mutableIntStateOf(3000) }
+    var projectDpi by remember { mutableIntStateOf(300) }
     var showCreate by remember { mutableStateOf(false) }
     var recent by remember { mutableStateOf(prefs.getStringSet("recent_projects", emptySet())?.toList() ?: emptyList()) }
 
@@ -88,6 +91,9 @@ private fun InkspireApp() {
                 )
                 else -> WorkspaceScreen(
                     name = projectName,
+                    canvasWidth = projectWidth,
+                    canvasHeight = projectHeight,
+                    canvasDpi = projectDpi,
                     onBack = { screen = "home" },
                     onNewDocument = { screen = "home"; showCreate = true },
                     onSave = { layers, bitmap ->
@@ -104,6 +110,9 @@ private fun InkspireApp() {
                     onDismiss = { showCreate = false },
                     onCreate = { name, width, height, dpi ->
                         projectName = name.ifBlank { "Untitled" }
+                        projectWidth = width
+                        projectHeight = height
+                        projectDpi = dpi
                         prefs.edit().putInt("last_width", width).putInt("last_height", height).putInt("last_dpi", dpi).apply()
                         showCreate = false
                         screen = "workspace"
@@ -212,7 +221,7 @@ private fun NewDocumentDialog(onDismiss: () -> Unit, onCreate: (String, Int, Int
 }
 
 @Composable
-private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () -> Unit, onSave: (List<PsdLayer>, Bitmap) -> Unit) {
+private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, canvasDpi: Int, onBack: () -> Unit, onNewDocument: () -> Unit, onSave: (List<PsdLayer>, Bitmap) -> Unit) {
     var selectedTool by remember { mutableStateOf("Pen") }
     var selectedColor by remember { mutableIntStateOf(android.graphics.Color.BLACK) }
     var brushSize by remember { mutableFloatStateOf(7f) }
@@ -496,7 +505,7 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
             }
 
             Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFF37393D)).padding(10.dp), contentAlignment = Alignment.Center) {
-                AndroidView(factory = { ctx -> InkCanvasView(ctx).also { view ->
+                AndroidView(factory = { ctx -> InkCanvasView(ctx, canvasWidth, canvasHeight).also { view ->
                     surface = view
                     view.onContentChanged = { hasUnsavedChanges = true }
                     view.onLayersChanged = { layerStates = it }
@@ -590,8 +599,9 @@ private data class CanvasHistoryLayer(
 
 private data class CanvasHistory(val layers: List<CanvasHistoryLayer>, val selectedId: Int)
 
-private class InkCanvasView(context: Context) : View(context) {
-    private val documentSize = 2048f
+private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: Int = 3000) : View(context) {
+    private var documentWidth = initialWidth.coerceAtLeast(1)
+    private var documentHeight = initialHeight.coerceAtLeast(1)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -633,15 +643,15 @@ private class InkCanvasView(context: Context) : View(context) {
         get() = layers.first { it.id == selectedLayerId }
 
     init {
-        layers.add(CanvasLayer(nextLayerId++, "Layer 1", Bitmap.createBitmap(2048, 2048, Bitmap.Config.ARGB_8888)))
+        layers.add(CanvasLayer(nextLayerId++, "Layer 1", Bitmap.createBitmap(documentWidth, documentHeight, Bitmap.Config.ARGB_8888)))
         publishLayers()
     }
 
     private fun fitScale(): Float =
-        (minOf(width / documentSize, height / documentSize) * 0.88f).coerceAtLeast(0.01f)
+        (minOf(width / documentWidth.toFloat(), height / documentHeight.toFloat()) * 0.88f).coerceAtLeast(0.01f)
 
     private fun documentX(screenX: Float): Float =
-        documentSize / 2f + (screenX - width / 2f - offsetX) / (fitScale() * zoom)
+        documentWidth / 2f + (screenX - width / 2f - offsetX) / (fitScale() * zoom)
 
     private fun documentY(screenY: Float): Float =
         documentSize / 2f + (screenY - height / 2f - offsetY) / (fitScale() * zoom)
@@ -656,7 +666,7 @@ private class InkCanvasView(context: Context) : View(context) {
     fun setPressureSensitivity(value: Float) { pressureSensitivity = value.coerceIn(0.1f, 2f) }
 
     private fun makeComposite(): Bitmap {
-        val result = Bitmap.createBitmap(2048, 2048, Bitmap.Config.ARGB_8888)
+        val result = Bitmap.createBitmap(documentWidth, documentHeight, Bitmap.Config.ARGB_8888)
         val target = NativeCanvas(result)
         for (layer in layers) {
             if (!layer.visible || layer.opacity <= 0f) continue
@@ -893,15 +903,15 @@ private class InkCanvasView(context: Context) : View(context) {
     }
 
     fun rotateCanvas90() {
-        transformCanvas(android.graphics.Matrix().apply { setRotate(90f, 1024f, 1024f) })
+        transformCanvas(android.graphics.Matrix().apply { setRotate(90f, documentWidth / 2f, documentHeight / 2f) })
     }
 
     fun flipCanvasHorizontal() {
-        transformCanvas(android.graphics.Matrix().apply { setScale(-1f, 1f, 1024f, 1024f) })
+        transformCanvas(android.graphics.Matrix().apply { setScale(-1f, 1f, documentWidth / 2f, documentHeight / 2f) })
     }
 
     fun flipCanvasVertical() {
-        transformCanvas(android.graphics.Matrix().apply { setScale(1f, -1f, 1024f, 1024f) })
+        transformCanvas(android.graphics.Matrix().apply { setScale(1f, -1f, documentWidth / 2f, documentHeight / 2f) })
     }
 
     private fun transformCanvas(matrix: android.graphics.Matrix) {
@@ -923,9 +933,9 @@ private class InkCanvasView(context: Context) : View(context) {
         target.save()
         target.translate(width / 2f + offsetX, height / 2f + offsetY)
         target.scale(scale, scale)
-        target.translate(-documentSize / 2f, -documentSize / 2f)
+        target.translate(-documentWidth / 2f, -documentHeight / 2f)
         val paper = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
-        target.drawRect(0f, 0f, documentSize, documentSize, paper)
+        target.drawRect(0f, 0f, documentWidth.toFloat(), documentHeight.toFloat(), paper)
         for (layer in layers) {
             if (!layer.visible || layer.opacity <= 0f) continue
             bitmapPaint.alpha = (layer.opacity * 255f).toInt().coerceIn(0, 255)
@@ -1025,10 +1035,10 @@ private class InkCanvasView(context: Context) : View(context) {
                         val oldZoom = zoom
                         val factor = newDistance / lastPinchDistance
                         zoom = (zoom * factor).coerceIn(0.2f, 8f)
-                        val docX = documentSize / 2f + (midX - width / 2f - offsetX) / (fitScale() * oldZoom)
-                        val docY = documentSize / 2f + (midY - height / 2f - offsetY) / (fitScale() * oldZoom)
-                        offsetX = midX - width / 2f - (docX - documentSize / 2f) * fitScale() * zoom
-                        offsetY = midY - height / 2f - (docY - documentSize / 2f) * fitScale() * zoom
+                        val docX = documentWidth / 2f + (midX - width / 2f - offsetX) / (fitScale() * oldZoom)
+                        val docY = documentHeight / 2f + (midY - height / 2f - offsetY) / (fitScale() * oldZoom)
+                        offsetX = midX - width / 2f - (docX - documentWidth / 2f) * fitScale() * zoom
+                        offsetY = midY - height / 2f - (docY - documentHeight / 2f) * fitScale() * zoom
                         lastPinchDistance = newDistance
                     }
                     lastFingerX = midX
