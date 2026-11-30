@@ -400,7 +400,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                                     surface?.replaceNativeDocument(document)
                                     activeDpi = document.metadata.dpi
                                     activeUnit = document.metadata.unit
-                                    document.layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
+                                    document.layers.forEach { it.tiles.release() }
                                 }
                                 uri != null && extension == "psd" -> {
                                     val layers = context.contentResolver.openInputStream(uri)!!.use { PsdCodec.readLayers(it) }
@@ -418,7 +418,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                                         surface?.replaceNativeDocument(document)
                                         activeDpi = document.metadata.dpi
                                         activeUnit = document.metadata.unit
-                                        document.layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
+                                        document.layers.forEach { it.tiles.release() }
                                     } else lastSavedBitmap?.let { surface?.replaceBitmap(it) }
                                 }
                             }
@@ -526,7 +526,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                             hasUnsavedChanges = true
                             autosaveHandler.removeCallbacks(autosaveTask)
                             autosaveHandler.postDelayed(autosaveTask, 1200L)
-                            recovered.layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
+                            recovered.layers.forEach { it.tiles.release() }
                         }
                         autosaveStore.discard(pendingRecovery!!)
                         pendingRecovery = null
@@ -664,7 +664,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                             view.replaceNativeDocument(loaded)
                             activeDpi = loaded.metadata.dpi
                             activeUnit = loaded.metadata.unit
-                            loaded.layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
+                            loaded.layers.forEach { it.tiles.release() }
                             hasUnsavedChanges = false
                         }
                     }
@@ -741,15 +741,20 @@ internal data class LayerUiState(
 private data class CanvasLayer(
     val id: Int,
     var name: String,
-    var bitmap: Bitmap,
+    var tiles: TileBitmapStore,
     var visible: Boolean = true,
     var opacity: Float = 1f
-)
+) {
+    constructor(id: Int, name: String, bitmap: Bitmap, visible: Boolean = true, opacity: Float = 1f) :
+        this(id, name, TileBitmapStore.fromBitmap(bitmap), visible, opacity) {
+        if (!bitmap.isRecycled) bitmap.recycle()
+    }
+}
 
 private data class CanvasHistoryLayer(
     val id: Int,
     val name: String,
-    val bitmap: Bitmap,
+    val tiles: TileBitmapStore,
     val visible: Boolean,
     val opacity: Float
 )
@@ -800,7 +805,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         get() = layers.first { it.id == selectedLayerId }
 
     init {
-        layers.add(CanvasLayer(nextLayerId++, "Layer 1", Bitmap.createBitmap(documentWidth, documentHeight, Bitmap.Config.ARGB_8888)))
+        layers.add(CanvasLayer(nextLayerId++, "Layer 1", TileBitmapStore(documentWidth, documentHeight)))
         publishLayers()
     }
 
@@ -828,7 +833,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         for (layer in layers) {
             if (!layer.visible || layer.opacity <= 0f) continue
             bitmapPaint.alpha = (layer.opacity * 255f).toInt().coerceIn(0, 255)
-            target.drawBitmap(layer.bitmap, 0f, 0f, bitmapPaint)
+            layer.tiles.drawTo(target, paint = bitmapPaint)
         }
         bitmapPaint.alpha = 255
         return result
@@ -837,7 +842,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     fun snapshot(): Bitmap = makeComposite()
 
     fun layerData(): List<PsdLayer> =
-        layers.map { PsdLayer(it.name, it.bitmap, it.visible, it.opacity) }
+        layers.map { PsdLayer(it.name, it.tiles.toBitmap(), it.visible, it.opacity) }
 
     fun syncLayersUi() { publishLayers() }
 
@@ -849,7 +854,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
 
     private fun saveHistoryState() {
         val copy = CanvasHistory(
-            layers.map { CanvasHistoryLayer(it.id, it.name, it.bitmap.copy(Bitmap.Config.ARGB_8888, false), it.visible, it.opacity) },
+            layers.map { CanvasHistoryLayer(it.id, it.name, it.tiles.deepCopy(), it.visible, it.opacity) },
             selectedLayerId
         )
         undoStack.addLast(copy)
@@ -859,13 +864,13 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     }
 
     private fun recycleHistory(history: CanvasHistory) {
-        history.layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
+        history.layers.forEach { it.tiles.release() }
     }
 
     private fun restoreHistory(history: CanvasHistory) {
-        layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
+        layers.forEach { it.tiles.release() }
         layers.clear()
-        history.layers.forEach { layers.add(CanvasLayer(it.id, it.name, it.bitmap, it.visible, it.opacity)) }
+        history.layers.forEach { layers.add(CanvasLayer(it.id, it.name, it.tiles, it.visible, it.opacity)) }
         selectedLayerId = history.selectedId.takeIf { id -> layers.any { it.id == id } } ?: layers.last().id
         nextLayerId = maxOf(nextLayerId, (layers.maxOfOrNull { it.id } ?: 0) + 1)
         publishLayers()
@@ -876,7 +881,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     fun undo() {
         if (undoStack.isEmpty()) return
         redoStack.addLast(CanvasHistory(
-            layers.map { CanvasHistoryLayer(it.id, it.name, it.bitmap.copy(Bitmap.Config.ARGB_8888, false), it.visible, it.opacity) },
+            layers.map { CanvasHistoryLayer(it.id, it.name, it.tiles.deepCopy(), it.visible, it.opacity) },
             selectedLayerId
         ))
         restoreHistory(undoStack.removeLast())
@@ -885,7 +890,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     fun redo() {
         if (redoStack.isEmpty()) return
         undoStack.addLast(CanvasHistory(
-            layers.map { CanvasHistoryLayer(it.id, it.name, it.bitmap.copy(Bitmap.Config.ARGB_8888, false), it.visible, it.opacity) },
+            layers.map { CanvasHistoryLayer(it.id, it.name, it.tiles.deepCopy(), it.visible, it.opacity) },
             selectedLayerId
         ))
         restoreHistory(redoStack.removeLast())
@@ -901,7 +906,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     fun addLayer() {
         if (documentWidth.toLong() * documentHeight.toLong() * (layers.size + 1L) > InkDocumentFormat.MAX_PIXELS) return
         saveHistoryState()
-        val layer = CanvasLayer(nextLayerId++, "Layer ${nextLayerId - 1}", Bitmap.createBitmap(documentWidth, documentHeight, Bitmap.Config.ARGB_8888))
+        val layer = CanvasLayer(nextLayerId++, "Layer ${nextLayerId - 1}", TileBitmapStore(documentWidth, documentHeight))
         layers.add(layer)
         selectedLayerId = layer.id
         publishLayers()
@@ -913,7 +918,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         if (documentWidth.toLong() * documentHeight.toLong() * (layers.size + 1L) > InkDocumentFormat.MAX_PIXELS) return
         saveHistoryState()
         val source = activeLayer
-        val copy = CanvasLayer(nextLayerId++, source.name + " copy", source.bitmap.copy(Bitmap.Config.ARGB_8888, false), source.visible, source.opacity)
+        val copy = CanvasLayer(nextLayerId++, source.name + " copy", source.tiles.deepCopy(), source.visible, source.opacity)
         layers.add(layers.indexOf(source) + 1, copy)
         selectedLayerId = copy.id
         publishLayers()
@@ -926,7 +931,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         saveHistoryState()
         val index = layers.indexOf(activeLayer)
         val removed = layers.removeAt(index)
-        removed.bitmap.recycle()
+        removed.tiles.release()
         selectedLayerId = layers[(index - 1).coerceAtLeast(0)].id
         publishLayers()
         onContentChanged?.invoke()
@@ -996,14 +1001,14 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         documentWidth = document.metadata.width
         documentHeight = document.metadata.height
         val prepared = document.layers.map { source ->
-            CanvasLayer(nextLayerId++, source.name, source.bitmap.copy(Bitmap.Config.ARGB_8888, false),
+            CanvasLayer(nextLayerId++, source.name, TileBitmapStore.fromBitmap(source.bitmap),
                 source.visible, source.opacity)
         }
-        layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
+        layers.forEach { it.tiles.release() }
         layers.clear()
         clearHistory()
         layers.addAll(prepared)
-        document.layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
+        document.layers.forEach { it.tiles.release() }
         selectedLayerId = layers.last().id
         zoom = 1f
         offsetX = 0f
@@ -1023,9 +1028,9 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
             "Imported document exceeds Inkspire's memory safety limit."
         }
         val prepared = sourceLayers.map { source ->
-            CanvasLayer(nextLayerId++, source.name, source.bitmap.copy(Bitmap.Config.ARGB_8888, false), source.visible, source.opacity)
+            CanvasLayer(nextLayerId++, source.name, TileBitmapStore.fromBitmap(source.bitmap), source.visible, source.opacity)
         }
-        layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
+        layers.forEach { it.tiles.release() }
         layers.clear()
         clearHistory()
         layers.addAll(prepared)
@@ -1038,9 +1043,9 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     fun replaceBitmap(source: Bitmap) {
         documentWidth = source.width
         documentHeight = source.height
-        val fitted = source.copy(Bitmap.Config.ARGB_8888, false)
+        val fitted = TileBitmapStore.fromBitmap(source)
         if (!source.isRecycled) source.recycle()
-        layers.forEach { it.bitmap.recycle() }
+        layers.forEach { it.tiles.release() }
         layers.clear()
         clearHistory()
         val id = nextLayerId++
@@ -1058,7 +1063,8 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         NativeCanvas(fitted).drawBitmap(source, null, android.graphics.RectF((documentWidth - w) / 2f, (documentHeight - h) / 2f, (documentWidth + w) / 2f, (documentHeight + h) / 2f), bitmapPaint)
         if (!source.isRecycled) source.recycle()
         saveHistoryState()
-        val layer = CanvasLayer(nextLayerId++, "Imported layer", fitted)
+        val layer = CanvasLayer(nextLayerId++, "Imported layer", TileBitmapStore.fromBitmap(fitted))
+        fitted.recycle()
         layers.add(layer)
         selectedLayerId = layer.id
         publishLayers()
@@ -1068,14 +1074,14 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
 
     fun fillCanvas(fillColor: Int) {
         saveHistoryState()
-        NativeCanvas(activeLayer.bitmap).drawColor(fillColor)
+        activeLayer.tiles.fill(fillColor)
         onContentChanged?.invoke()
         invalidate()
     }
 
     fun clearCanvas() {
         saveHistoryState()
-        layers.forEach { NativeCanvas(it.bitmap).drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR) }
+        layers.forEach { it.tiles.clear() }
         onContentChanged?.invoke()
         invalidate()
     }
@@ -1093,9 +1099,12 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         }
         layers.forEach { layer ->
             val rotated = Bitmap.createBitmap(oldHeight, oldWidth, Bitmap.Config.ARGB_8888)
-            NativeCanvas(rotated).drawBitmap(layer.bitmap, matrix, bitmapPaint)
-            layer.bitmap.recycle()
-            layer.bitmap = rotated
+            val sourceBitmap = layer.tiles.toBitmap()
+            NativeCanvas(rotated).drawBitmap(sourceBitmap, matrix, bitmapPaint)
+            sourceBitmap.recycle()
+            layer.tiles.release()
+            layer.tiles = TileBitmapStore.fromBitmap(rotated)
+            rotated.recycle()
         }
         documentWidth = oldHeight
         documentHeight = oldWidth
@@ -1115,9 +1124,12 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         saveHistoryState()
         layers.forEach { layer ->
             val transformed = Bitmap.createBitmap(documentWidth, documentHeight, Bitmap.Config.ARGB_8888)
-            NativeCanvas(transformed).drawBitmap(layer.bitmap, matrix, bitmapPaint)
-            layer.bitmap.recycle()
-            layer.bitmap = transformed
+            val sourceBitmap = layer.tiles.toBitmap()
+            NativeCanvas(transformed).drawBitmap(sourceBitmap, matrix, bitmapPaint)
+            sourceBitmap.recycle()
+            layer.tiles.release()
+            layer.tiles = TileBitmapStore.fromBitmap(transformed)
+            transformed.recycle()
         }
         onContentChanged?.invoke()
         invalidate()
@@ -1136,7 +1148,13 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         for (layer in layers) {
             if (!layer.visible || layer.opacity <= 0f) continue
             bitmapPaint.alpha = (layer.opacity * 255f).toInt().coerceIn(0, 255)
-            target.drawBitmap(layer.bitmap, 0f, 0f, bitmapPaint)
+            val visible = android.graphics.RectF(
+                documentX(0f).coerceAtLeast(0f),
+                documentY(0f).coerceAtLeast(0f),
+                documentX(width.toFloat()).coerceAtMost(documentWidth.toFloat()),
+                documentY(height.toFloat()).coerceAtMost(documentHeight.toFloat())
+            )
+            layer.tiles.drawTo(target, visible, bitmapPaint)
         }
         bitmapPaint.alpha = 255
         target.restore()
@@ -1169,7 +1187,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         path.reset()
         path.moveTo(lastMidX, lastMidY)
         path.quadTo(lastX, lastY, midX, midY)
-        NativeCanvas(activeLayer.bitmap).drawPath(path, paint)
+        activeLayer.tiles.drawPath(path, paint)
         lastX = x
         lastY = y
         lastMidX = midX
@@ -1182,7 +1200,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
             path.reset()
             path.moveTo(lastMidX, lastMidY)
             path.lineTo(lastX, lastY)
-            NativeCanvas(activeLayer.bitmap).drawPath(path, paint)
+            activeLayer.tiles.drawPath(path, paint)
         }
         paint.xfermode = null
         drawing = false
