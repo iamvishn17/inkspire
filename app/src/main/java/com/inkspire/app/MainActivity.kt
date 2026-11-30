@@ -258,16 +258,25 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                     onOpen = { uri ->
                         runCatching {
                             val display = uri.lastPathSegment?.substringAfterLast('/') ?: "Untitled"
-                            val loaded = context.contentResolver.openInputStream(uri)?.use { input ->
-                                if (display.substringAfterLast('.', "").equals("psd", true)) PsdCodec.readFlattened(input)
-                                else BitmapFactory.decodeStream(input)
-                            }
-                            if (loaded != null) {
-                                surface?.replaceBitmap(loaded)
+                            val isPsd = display.substringAfterLast('.', "").equals("psd", true)
+                            val importedLayers = if (isPsd) context.contentResolver.openInputStream(uri)?.use { PsdCodec.readLayers(it) } else null
+                            if (!importedLayers.isNullOrEmpty()) {
+                                surface?.replaceLayers(importedLayers)
                                 activeDocumentName = display
                                 currentSaveUri = uri
                                 lastSavedBitmap = surface?.snapshot()
                                 hasUnsavedChanges = false
+                            } else {
+                                val loaded = context.contentResolver.openInputStream(uri)?.use { input ->
+                                    if (isPsd) PsdCodec.readFlattened(input) else BitmapFactory.decodeStream(input)
+                                }
+                                if (loaded != null) {
+                                    surface?.replaceBitmap(loaded)
+                                    activeDocumentName = display
+                                    currentSaveUri = uri
+                                    lastSavedBitmap = surface?.snapshot()
+                                    hasUnsavedChanges = false
+                                }
                             }
                         }
                     },
@@ -386,7 +395,7 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                         surface?.let { view ->
                             val snap = view.snapshot()
                             val target = currentSaveUri
-                            if (target != null) context.contentResolver.openOutputStream(target)?.use { PsdCodec.writeFlattened(snap, it) } else onSave(snap)
+                            if (target != null) context.contentResolver.openOutputStream(target)?.use { PsdCodec.writeLayers(view.layerData(), snap, it) } else onSave(view.layerData(), snap)
                         }
                         showClosePrompt = false
                         hasUnsavedChanges = false
@@ -484,6 +493,7 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                     surface = view
                     view.onContentChanged = { hasUnsavedChanges = true }
                     view.onLayersChanged = { layerStates = it }
+                    view.syncLayersUi()
                     view.setBrush(selectedColor, brushSize, selectedTool == "Eraser")
                     lastSavedBitmap = view.snapshot()
                 } },
@@ -503,7 +513,7 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                         Text("−", color = TextMain, fontSize = 20.sp, modifier = Modifier.clickable { surface?.deleteLayer() }.padding(horizontal = 4.dp))
                     }
                     Spacer(Modifier.height(8.dp))
-                    layerStates.forEachIndexed { index, layer ->
+                    layerStates.asReversed().forEachIndexed { index, layer ->
                         Row(
                             Modifier.fillMaxWidth().padding(vertical = 2.dp)
                                 .background(if (layer.selected) Color(0xFF45404F) else Panel2, RoundedCornerShape(6.dp))
@@ -654,6 +664,8 @@ private class InkCanvasView(context: Context) : View(context) {
     fun layerData(): List<PsdLayer> =
         layers.map { PsdLayer(it.name, it.bitmap, it.visible, it.opacity) }
 
+    fun syncLayersUi() { publishLayers() }
+
     private fun publishLayers() {
         onLayersChanged?.invoke(layers.map {
             LayerUiState(it.id, it.name, it.visible, it.opacity, it.id == selectedLayerId)
@@ -797,6 +809,27 @@ private class InkCanvasView(context: Context) : View(context) {
         saveHistoryState()
         val item = layers.removeAt(index)
         layers.add(target, item)
+        publishLayers()
+        onContentChanged?.invoke()
+        invalidate()
+    }
+
+    fun replaceLayers(sourceLayers: List<PsdLayer>) {
+        if (sourceLayers.isEmpty()) return
+        val prepared = sourceLayers.map { source ->
+            val fitted = Bitmap.createBitmap(2048, 2048, Bitmap.Config.ARGB_8888)
+            val scale = minOf(2048f / source.bitmap.width, 2048f / source.bitmap.height)
+            val w = source.bitmap.width * scale
+            val h = source.bitmap.height * scale
+            NativeCanvas(fitted).drawBitmap(source.bitmap, null,
+                android.graphics.RectF((2048f - w) / 2f, (2048f - h) / 2f, (2048f + w) / 2f, (2048f + h) / 2f), bitmapPaint)
+            CanvasLayer(nextLayerId++, source.name, fitted, source.visible, source.opacity)
+        }
+        layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
+        layers.clear()
+        clearHistory()
+        layers.addAll(prepared)
+        selectedLayerId = layers.last().id
         publishLayers()
         onContentChanged?.invoke()
         invalidate()
