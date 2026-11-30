@@ -1258,11 +1258,27 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     }
 
     fun replaceBitmap(source: Bitmap) {
-        documentWidth = source.width
-        documentHeight = source.height
+        val sourcePixels = source.width.toLong() * source.height.toLong()
+        val scaleForPixels = if (sourcePixels > InkDocumentFormat.MAX_PIXELS) {
+            kotlin.math.sqrt(InkDocumentFormat.MAX_PIXELS.toDouble() / sourcePixels).toFloat()
+        } else 1f
+        val scaleForWidth = InkDocumentFormat.MAX_DIMENSION.toFloat() / source.width
+        val scaleForHeight = InkDocumentFormat.MAX_DIMENSION.toFloat() / source.height
+        val scale = minOf(1f, scaleForPixels, scaleForWidth, scaleForHeight)
+        val targetWidth = (source.width * scale).toInt().coerceAtLeast(1)
+        val targetHeight = (source.height * scale).toInt().coerceAtLeast(1)
+        val imported = if (targetWidth != source.width || targetHeight != source.height) {
+            Bitmap.createScaledBitmap(source, targetWidth, targetHeight, true)
+        } else source
+        val fitted = try {
+            TileBitmapStore.fromBitmap(imported)
+        } finally {
+            if (!imported.isRecycled) imported.recycle()
+            if (source !== imported && !source.isRecycled) source.recycle()
+        }
+        documentWidth = targetWidth
+        documentHeight = targetHeight
         documentBackground = "white"
-        val fitted = TileBitmapStore.fromBitmap(source)
-        if (!source.isRecycled) source.recycle()
         layers.forEach { it.tiles.release() }
         layers.clear()
         clearHistory()
