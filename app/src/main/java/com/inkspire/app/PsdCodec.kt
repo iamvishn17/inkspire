@@ -51,6 +51,40 @@ internal object PsdCodec {
         }
         out.flush()
     }
+
+    /** Reads the raw composite channel data from simple 8-bit RGB PSD files. */
+    fun readFlattened(input: java.io.InputStream): Bitmap {
+        val data = java.io.DataInputStream(input)
+        fun readLengthSection() { val length = data.readInt(); require(length >= 0); var left = length; while (left > 0) { val skipped = data.skipBytes(left); require(skipped > 0); left -= skipped } }
+        val signature = ByteArray(4); data.readFully(signature)
+        require(String(signature, Charsets.US_ASCII) == "8BPS") { "This is not a PSD file." }
+        require(data.readUnsignedShort() == 1) { "Unsupported PSD version." }
+        val reserved = ByteArray(6); data.readFully(reserved)
+        val channels = data.readUnsignedShort()
+        val height = data.readInt()
+        val width = data.readInt()
+        val depth = data.readUnsignedShort()
+        val colorMode = data.readUnsignedShort()
+        require(width in 1..30000 && height in 1..30000 && width.toLong() * height.toLong() <= 100_000_000L) { "PSD dimensions are not supported." }
+        require(depth == 8 && colorMode == 3 && channels in 3..4) { "Only 8-bit RGB PSD composite images are supported by this reader." }
+        readLengthSection()
+        readLengthSection()
+        readLengthSection()
+        val compression = data.readUnsignedShort()
+        require(compression == 0) { "This PSD uses compressed channel data that this development reader does not support yet." }
+        val count = width * height
+        val planes = Array(channels) { ByteArray(count).also { data.readFully(it) } }
+        val pixels = IntArray(count)
+        for (i in 0 until count) {
+            val alpha = if (channels > 3) planes[3][i].toInt() and 0xff else 0xff
+            val red = planes[0][i].toInt() and 0xff
+            val green = planes[1][i].toInt() and 0xff
+            val blue = planes[2][i].toInt() and 0xff
+            pixels[i] = (alpha shl 24) or (red shl 16) or (green shl 8) or blue
+        }
+        return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+    }
+
     /** Writes a baseline little-endian TIFF with uncompressed RGBA pixels. */
     fun writeTiff(bitmap: Bitmap, output: OutputStream) {
         val width = bitmap.width
