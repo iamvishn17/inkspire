@@ -28,6 +28,14 @@ internal object InkDocumentBridge {
         InkDocumentFormat.write(InkDocumentFormat.Document(metadata, nativeLayers))
     }
 
+    fun writeToUri(context: Context, uri: Uri, layers: List<PsdLayer>, composite: Bitmap, name: String) {
+        val extension = uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase()
+        context.contentResolver.openOutputStream(uri)?.use { output ->
+            if (extension == "ink") write(layers, composite, name, output)
+            else PsdCodec.writeLayers(layers, composite, output)
+        } ?: error("Could not open the selected document destination.")
+    }
+
     fun read(input: java.io.InputStream): InkDocumentFormat.Document = InkDocumentFormat.read(input)
 
     fun toPsdLayers(document: InkDocumentFormat.Document): List<PsdLayer> =
