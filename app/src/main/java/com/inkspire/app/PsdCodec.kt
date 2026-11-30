@@ -10,7 +10,7 @@ import java.io.OutputStream
  * The current drawing engine owns one bitmap, so the file contains one genuine
  * editable PSD layer. A multi-layer PSD model will be added with the full layer engine.
  */
-internal object PsdCodec {
+internal data class PsdLayer(val name: String, val bitmap: Bitmap, val visible: Boolean = true, val opacity: Float = 1f)\n\ninternal object PsdCodec {
     fun writeFlattened(bitmap: Bitmap, output: OutputStream) {
         require(bitmap.width in 1..30000 && bitmap.height in 1..30000) {
             "PSD dimensions must be between 1 and 30,000 pixels."
@@ -94,6 +94,74 @@ internal object PsdCodec {
         out.writeShort(0) // raw merged composite
         val compositeChannels = listOf(channelBytes(1), channelBytes(2), channelBytes(3), channelBytes(0))
         compositeChannels.forEach { out.write(it) }
+        out.flush()
+    }
+
+    /** Writes real, independently editable PSD layers plus the flattened composite. */
+    fun writeLayers(layers: List<PsdLayer>, composite: Bitmap, output: OutputStream) {
+        require(layers.isNotEmpty() && layers.size <= 1000)
+        val width = composite.width
+        val height = composite.height
+        val count = width * height
+        require(width in 1..30000 && height in 1..30000 && width.toLong() * height.toLong() <= 100_000_000L)
+        val layerInfoBytes = java.io.ByteArrayOutputStream()
+        val layerInfo = DataOutputStream(layerInfoBytes)
+        layerInfo.writeShort(layers.size)
+        val prepared = layers.asReversed().map { layer ->
+            require(layer.bitmap.width == width && layer.bitmap.height == height)
+            val pixels = IntArray(count)
+            layer.bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+            val channels = listOf(
+                ByteArray(count) { (pixels[it] ushr 24).toByte() },
+                ByteArray(count) { (pixels[it] ushr 16).toByte() },
+                ByteArray(count) { (pixels[it] ushr 8).toByte() },
+                ByteArray(count) { pixels[it].toByte() }
+            )
+            val name = layer.name.replace(Regex("[^A-Za-z0-9 _-]"), "_").take(240).toByteArray(Charsets.US_ASCII)
+            val extraBytes = java.io.ByteArrayOutputStream()
+            val extra = DataOutputStream(extraBytes)
+            extra.writeInt(0)
+            extra.writeInt(0)
+            extra.writeByte(name.size)
+            extra.write(name)
+            while (extraBytes.size() % 4 != 0) extra.writeByte(0)
+            Triple(layer, channels, extraBytes.toByteArray())
+        }
+        for ((layer, _, extra) in prepared) {
+            layerInfo.writeInt(0); layerInfo.writeInt(0)
+            layerInfo.writeInt(height); layerInfo.writeInt(width)
+            layerInfo.writeShort(4)
+            for (channelId in shortArrayOf(-1, 0, 1, 2)) {
+                layerInfo.writeShort(channelId.toInt())
+                layerInfo.writeInt(2 + count)
+            }
+            layerInfo.writeBytes("8BIM"); layerInfo.writeBytes("norm")
+            layerInfo.writeByte((layer.opacity * 255f).toInt().coerceIn(0, 255))
+            layerInfo.writeByte(0)
+            layerInfo.writeByte(if (layer.visible) 0 else 2)
+            layerInfo.writeByte(0)
+            layerInfo.writeInt(extra.size); layerInfo.write(extra)
+        }
+        for ((_, channels, _) in prepared) for (channel in channels) {
+            layerInfo.writeShort(0)
+            layerInfo.write(channel)
+        }
+        if (layerInfoBytes.size() % 2 != 0) layerInfo.writeByte(0)
+        layerInfo.flush()
+        val layerInfoData = layerInfoBytes.toByteArray()
+        val maskBytes = java.io.ByteArrayOutputStream()
+        val mask = DataOutputStream(maskBytes)
+        mask.writeInt(layerInfoData.size); mask.write(layerInfoData); mask.writeInt(0)
+        mask.flush()
+        val out = DataOutputStream(output)
+        out.writeBytes("8BPS"); out.writeShort(1); out.write(ByteArray(6))
+        out.writeShort(4); out.writeInt(height); out.writeInt(width); out.writeShort(8); out.writeShort(3)
+        out.writeInt(0); out.writeInt(0)
+        out.writeInt(maskBytes.size()); out.write(maskBytes.toByteArray())
+        out.writeShort(0)
+        val pixels = IntArray(count)
+        composite.getPixels(pixels, 0, width, 0, 0, width, height)
+        for (shift in intArrayOf(16, 8, 0, 24)) for (pixel in pixels) out.writeByte((pixel ushr shift) and 0xff)
         out.flush()
     }
 
