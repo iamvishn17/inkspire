@@ -362,9 +362,8 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
     }
 
     Column(Modifier.fillMaxSize().background(AppBg)) {
-        // Desktop-style menu bar with a dedicated File dropdown.
-        Column(Modifier.fillMaxWidth().background(Color(0xFF242529))) {
-            // Dedicated top menu strip; scroll only on narrower displays.
+        WorkspaceMenuBar {
+            // Dedicated top menu strip, constrained to the available screen width.
             Row(Modifier.fillMaxWidth().height(46.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("INKSPIRE", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
                 Spacer(Modifier.width(12.dp))
@@ -552,7 +551,6 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                     }
                 }
             }
-            Divider(color = Panel2, thickness = 1.dp)
         }
 
         if (pendingRecovery != null && surface != null) {
@@ -649,7 +647,8 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
             )
         }
 
-        Row(Modifier.fillMaxWidth().height(42.dp).background(Panel2).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        WorkspaceBrushBar {
+            Row(Modifier.fillMaxWidth().height(42.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(selectedTool, color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.width(16.dp))
             Text("Size  \${brushSize.toInt()} px", color = TextMain, fontSize = 11.sp)
@@ -671,6 +670,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                     hasUnsavedChanges = false
                 } }.padding(horizontal = 8.dp, vertical = 5.dp))
             Text("Home", color = TextMuted, fontSize = 11.sp, modifier = Modifier.clickable(onClick = onBack).padding(horizontal = 6.dp))
+            }
         }
 
         Row(Modifier.weight(1f).fillMaxWidth()) {
@@ -730,7 +730,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
             }
 
             if (rightPanelVisible) {
-                Column(Modifier.width(238.dp).fillMaxHeight().background(Panel).verticalScroll(rememberScrollState()).padding(10.dp)) {
+                WorkspaceLayersPanel(Modifier.width(238.dp).fillMaxHeight()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Layers, null, tint = Accent, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(7.dp))
@@ -801,6 +801,41 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
             }
         }
     }
+}
+
+@Composable
+private fun WorkspaceMenuBar(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF242529)),
+        content = content
+    )
+    Divider(color = Panel2, thickness = 1.dp)
+}
+
+@Composable
+private fun WorkspaceBrushBar(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Panel2),
+        content = content
+    )
+}
+
+@Composable
+private fun WorkspaceLayersPanel(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = modifier
+            .background(Panel)
+            .verticalScroll(rememberScrollState())
+            .padding(10.dp),
+        content = content
+    )
 }
 
 internal data class LayerUiState(
