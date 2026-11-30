@@ -46,6 +46,23 @@ internal class TileBitmapStore(
         tiles.forEach { (k, bitmap) -> block(tileX(k), tileY(k), bitmap) }
     }
 
+    internal fun putTile(tileX: Int, tileY: Int, bitmap: Bitmap) {
+        require(tileX >= 0 && tileY >= 0)
+        val expectedWidth = tileWidth(tileX)
+        val expectedHeight = tileHeight(tileY)
+        require(expectedWidth > 0 && expectedHeight > 0)
+        require(bitmap.width == expectedWidth && bitmap.height == expectedHeight)
+        val k = key(tileX, tileY)
+        tiles.remove(k)?.let { if (!it.isRecycled) it.recycle() }
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        if (pixels.any { (it ushr 24) != 0 }) {
+            tiles[k] = bitmap
+        } else if (!bitmap.isRecycled) {
+            bitmap.recycle()
+        }
+    }
+
     private fun obtain(x: Int, y: Int, create: Boolean): Bitmap? {
         val k = key(x, y)
         tiles[k]?.let { return it }
