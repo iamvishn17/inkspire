@@ -192,7 +192,7 @@ private fun HomeScreen(accountId: String, recent: List<String>, onCreate: () -> 
             }
         }
         Spacer(Modifier.weight(1f))
-        Text("INKSPIRE • VERSION 0.0.3 DEV", color = TextMuted, fontSize = 10.sp, letterSpacing = 1.sp)
+        Text("INKSPIRE • VERSION 0.0.3.7 DEV", color = TextMuted, fontSize = 10.sp, letterSpacing = 1.sp)
     }
 }
 
