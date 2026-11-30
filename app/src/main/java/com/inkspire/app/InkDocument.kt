@@ -506,12 +506,20 @@ internal class InkAutosaveStore(private val directory: java.io.File) {
         InkDocumentFormat.writeAtomically(document, target)
     }
 
+    fun save(document: InkDocumentFormat.TiledDocument) {
+        val target = java.io.File(directory, safeName(document.metadata.name) + ".ink-recovery")
+        InkDocumentFormat.writeAtomically(document, target)
+    }
+
     fun recoverableDocuments(): List<java.io.File> =
         directory.listFiles { file -> file.isFile && file.name.endsWith(".ink-recovery") }
             ?.sortedByDescending { it.lastModified() } ?: emptyList()
 
     fun load(file: java.io.File): InkDocumentFormat.Document =
         file.inputStream().buffered().use { InkDocumentFormat.read(it) }
+
+    fun loadTiled(file: java.io.File): InkDocumentFormat.TiledDocument =
+        file.inputStream().buffered().use { InkDocumentFormat.readTiled(it) }
 
     fun discard(file: java.io.File) { if (file.exists()) file.delete() }
 
