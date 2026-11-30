@@ -27,6 +27,7 @@ private data class RecentFile(val uri: String, val label: String)
 internal fun InkspireFileMenu(
     documentName: String,
     onNew: () -> Unit,
+    onClose: () -> Unit,
     onOpen: (Uri) -> Unit,
     onSave: () -> Unit,
     onSaveAs: (Uri) -> Unit,
@@ -58,11 +59,13 @@ internal fun InkspireFileMenu(
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            pendingImport = uri
+            val mode = importMode
+            importMode = null
+            if (mode == null) pendingImport = uri else onImport(uri, mode)
         }
     }
     val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) pendingImport = uri
+        if (uri != null) { val mode = importMode; importMode = null; if (mode == null) pendingImport = uri else onImport(uri, mode) }
     }
     var createPurpose by remember { mutableStateOf("") }
     val createLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.adobe.photoshop")) { uri ->
@@ -131,7 +134,7 @@ internal fun InkspireFileMenu(
                 }
             }
             HorizontalDivider(color = Color(0xFF45484E))
-            FileMenuItem("Close", "Ctrl+W") { expanded = false; onNew() }
+            FileMenuItem("Close", "Ctrl+W") { expanded = false; onClose() }
             FileMenuItem("Save", "Ctrl+S") { expanded = false; onSave() }
             FileMenuItem("Save As…") {
                 expanded = false
