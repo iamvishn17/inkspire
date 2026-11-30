@@ -5,11 +5,13 @@ import java.io.DataOutputStream
 import java.io.OutputStream
 
 /**
- * PSD codec for Inkspire's layered RGBA documents.
+ * PSD interchange codec for Inkspire's layered RGBA documents.
  *
  * Layer import intentionally supports the uncompressed, full-canvas 8-bit RGB
- * layer records written by this app. The flattened reader remains a separate
- * compatibility fallback for simple raw-composite PSD files.
+ * layer records written by this app. PSD interchange currently preserves
+ * layer pixels, names, visibility and opacity; Inkspire-specific lock and
+ * blend metadata remain authoritative in the native .ink document. The
+ * flattened reader is a separate fallback for simple raw-composite PSD files.
  */
 internal data class PsdLayer(val name: String, val bitmap: Bitmap, val visible: Boolean = true, val opacity: Float = 1f)
 
