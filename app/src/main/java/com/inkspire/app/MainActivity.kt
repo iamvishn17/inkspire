@@ -302,22 +302,10 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
         Runnable {
             val view = surface
             if (view != null) {
-                val copiedLayers = view.layerData().map { layer ->
-                    InkDocumentFormat.Layer(
-                        id = "recovery-${layer.name.hashCode()}",
-                        name = layer.name,
-                        visible = layer.visible,
-                        opacity = layer.opacity,
-                        bitmap = layer.bitmap.copy(Bitmap.Config.ARGB_8888, false)
-                    )
-                }
-                val recoveryDocument = InkDocumentFormat.Document(
-                    InkDocumentFormat.Metadata(activeDocumentName, view.canvasWidth(), view.canvasHeight(), activeDpi, activeUnit),
-                    copiedLayers
-                )
+                val recoveryDocument = view.tiledDocument(activeDocumentName, activeDpi, activeUnit, copyTiles = true)
                 autosaveExecutor.execute {
                     runCatching { autosaveStore.save(recoveryDocument) }
-                    copiedLayers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
+                    recoveryDocument.layers.forEach { it.tiles.release() }
                 }
             }
         }
@@ -543,15 +531,14 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                 confirmButton = {
                     TextButton(onClick = {
                         runCatching {
-                            val recovered = autosaveStore.load(pendingRecovery!!)
-                            surface?.replaceNativeDocument(recovered)
+                            val recovered = autosaveStore.loadTiled(pendingRecovery!!)
+                            surface?.replaceTiledDocument(recovered)
                             activeDpi = recovered.metadata.dpi
                             activeUnit = recovered.metadata.unit
                             activeDocumentName = recovered.metadata.name
                             hasUnsavedChanges = true
                             autosaveHandler.removeCallbacks(autosaveTask)
                             autosaveHandler.postDelayed(autosaveTask, 1200L)
-                            recovered.layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
                         }
                         autosaveStore.discard(pendingRecovery!!)
                         pendingRecovery = null
@@ -868,11 +855,14 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     fun layerData(): List<PsdLayer> =
         layers.map { PsdLayer(it.name, it.tiles.toBitmap(), it.visible, it.opacity) }
 
-    fun tiledDocument(name: String, dpi: Int, unit: String): InkDocumentFormat.TiledDocument =
+    fun tiledDocument(name: String, dpi: Int, unit: String, copyTiles: Boolean = false): InkDocumentFormat.TiledDocument =
         InkDocumentFormat.TiledDocument(
             InkDocumentFormat.Metadata(name.substringBeforeLast('.', name).ifBlank { "Untitled" }, documentWidth, documentHeight, dpi, unit),
             layers.map { layer ->
-                InkDocumentFormat.TiledLayer(layer.id.toString(), layer.name, layer.visible, layer.opacity, tiles = layer.tiles)
+                InkDocumentFormat.TiledLayer(
+                    layer.id.toString(), layer.name, layer.visible, layer.opacity,
+                    tiles = if (copyTiles) layer.tiles.deepCopy() else layer.tiles
+                )
             },
             selectedLayerId.toString()
         )
