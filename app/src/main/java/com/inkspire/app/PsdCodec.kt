@@ -5,10 +5,11 @@ import java.io.DataOutputStream
 import java.io.OutputStream
 
 /**
- * Writes a standards-based PSD containing one editable layer and a merged composite.
+ * PSD codec for Inkspire's layered RGBA documents.
  *
- * The current drawing engine owns one bitmap, so the file contains one genuine
- * editable PSD layer. A multi-layer PSD model will be added with the full layer engine.
+ * Layer import intentionally supports the uncompressed, full-canvas 8-bit RGB
+ * layer records written by this app. The flattened reader remains a separate
+ * compatibility fallback for simple raw-composite PSD files.
  */
 internal data class PsdLayer(val name: String, val bitmap: Bitmap, val visible: Boolean = true, val opacity: Float = 1f)
 
