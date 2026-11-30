@@ -278,47 +278,89 @@ internal class TileBitmapStore(
      * Repositions allocated pixels into a new sparse store. No full-canvas
      * bitmap is created; only tiles containing non-transparent pixels exist.
      */
+    private fun drawBitmapRegion(source: Bitmap, destinationLeft: Int, destinationTop: Int) {
+        val destination = RectF(
+            destinationLeft.toFloat(),
+            destinationTop.toFloat(),
+            (destinationLeft + source.width).toFloat(),
+            (destinationTop + source.height).toFloat()
+        )
+        val minX = floor(destination.left / tileSize).toInt().coerceAtLeast(0)
+        val minY = floor(destination.top / tileSize).toInt().coerceAtLeast(0)
+        val maxX = floor((destination.right - 0.001f) / tileSize).toInt().coerceAtMost(ceil(width / tileSize.toDouble()).toInt() - 1)
+        val maxY = floor((destination.bottom - 0.001f) / tileSize).toInt().coerceAtMost(ceil(height / tileSize.toDouble()).toInt() - 1)
+        val paint = Paint()
+        for (ty in minY..maxY) for (tx in minX..maxX) {
+            val tile = obtain(tx, ty, true) ?: continue
+            val canvas = Canvas(tile)
+            canvas.save()
+            canvas.clipRect(0f, 0f, tile.width.toFloat(), tile.height.toFloat())
+            canvas.translate(-left(tx).toFloat(), -top(ty).toFloat())
+            canvas.drawBitmap(source, null, destination, paint)
+            canvas.restore()
+        }
+    }
+
+    /**
+     * Transforms one source tile at a time and writes it into destination
+     * tiles. Peak working memory stays bounded by the tile cache rather than
+     * a full-canvas pixel array.
+     */
     fun transformed(operation: TileTransform): TileBitmapStore {
         val targetWidth = if (operation == TileTransform.ROTATE_CW) height else width
         val targetHeight = if (operation == TileTransform.ROTATE_CW) width else height
         val result = TileBitmapStore(targetWidth, targetHeight, tileSize)
-        val buffers = LinkedHashMap<Long, IntArray>()
-        fun writePixel(x: Int, y: Int, color: Int) {
-            if ((color ushr 24) == 0) return
-            val tx = x / tileSize
-            val ty = y / tileSize
-            val k = result.key(tx, ty)
-            val tileWidth = result.tileWidth(tx)
-            val tileHeight = result.tileHeight(ty)
-            val pixels = buffers.getOrPut(k) { IntArray(tileWidth * tileHeight) }
-            pixels[(y - ty * tileSize) * tileWidth + (x - tx * tileSize)] = color
-        }
-        forEachAllocatedTile { tx, ty, bitmap ->
-            val pixels = IntArray(bitmap.width * bitmap.height)
-            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-            for (localY in 0 until bitmap.height) {
-                val sourceY = ty * tileSize + localY
-                for (localX in 0 until bitmap.width) {
-                    val color = pixels[localY * bitmap.width + localX]
-                    if ((color ushr 24) == 0) continue
-                    val sourceX = tx * tileSize + localX
-                    val (targetX, targetY) = when (operation) {
-                        TileTransform.ROTATE_CW -> height - 1 - sourceY to sourceX
-                        TileTransform.FLIP_HORIZONTAL -> width - 1 - sourceX to sourceY
-                        TileTransform.FLIP_VERTICAL -> sourceX to height - 1 - sourceY
+        try {
+            forEachAllocatedTile { tx, ty, bitmap ->
+                val sourceLeft = left(tx)
+                val sourceTop = top(ty)
+                val matrix = android.graphics.Matrix().apply {
+                    when (operation) {
+                        TileTransform.ROTATE_CW -> setValues(floatArrayOf(
+                            0f, -1f, bitmap.height.toFloat(),
+                            1f, 0f, 0f,
+                            0f, 0f, 1f
+                        ))
+                        TileTransform.FLIP_HORIZONTAL -> setValues(floatArrayOf(
+                            -1f, 0f, bitmap.width.toFloat(),
+                            0f, 1f, 0f,
+                            0f, 0f, 1f
+                        ))
+                        TileTransform.FLIP_VERTICAL -> setValues(floatArrayOf(
+                            1f, 0f, 0f,
+                            0f, -1f, bitmap.height.toFloat(),
+                            0f, 0f, 1f
+                        ))
                     }
-                    writePixel(targetX, targetY, color)
+                }
+                val transformedTile = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, false)
+                val destinationLeft: Int
+                val destinationTop: Int
+                when (operation) {
+                    TileTransform.ROTATE_CW -> {
+                        destinationLeft = height - sourceTop - bitmap.height
+                        destinationTop = sourceLeft
+                    }
+                    TileTransform.FLIP_HORIZONTAL -> {
+                        destinationLeft = width - sourceLeft - bitmap.width
+                        destinationTop = sourceTop
+                    }
+                    TileTransform.FLIP_VERTICAL -> {
+                        destinationLeft = sourceLeft
+                        destinationTop = height - sourceTop - bitmap.height
+                    }
+                }
+                try {
+                    result.drawBitmapRegion(transformedTile, destinationLeft, destinationTop)
+                } finally {
+                    if (!transformedTile.isRecycled && transformedTile !== bitmap) transformedTile.recycle()
                 }
             }
+            return result
+        } catch (error: Throwable) {
+            result.release()
+            throw error
         }
-        buffers.forEach { (key, pixels) ->
-            val tx = result.tileX(key)
-            val ty = result.tileY(key)
-            val bitmap = Bitmap.createBitmap(result.tileWidth(tx), result.tileHeight(ty), Bitmap.Config.ARGB_8888)
-            bitmap.setPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-            result.putTile(tx, ty, bitmap)
-        }
-        return result
     }
 
     fun deepCopy(): TileBitmapStore {
