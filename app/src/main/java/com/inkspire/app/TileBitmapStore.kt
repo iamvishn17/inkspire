@@ -16,7 +16,8 @@ internal enum class TileTransform { ROTATE_CW, FLIP_HORIZONTAL, FLIP_VERTICAL }
 /** Before/after tile copies for one edit operation. Null means the tile did not exist. */
 internal class TileDelta internal constructor(
     internal val before: Map<Long, Bitmap?>,
-    internal val after: Map<Long, Bitmap?>
+    internal val after: Map<Long, Bitmap?>,
+    internal val truncated: Boolean = false
 ) {
     val memoryBytes: Long
         get() = (before.values + after.values).sumOf { it?.allocationByteCount?.toLong() ?: 0L }
@@ -166,7 +167,7 @@ internal class TileBitmapStore(
     fun finishEdit(edit: TileEditTransaction): TileDelta {
         check(!edit.completed)
         edit.completed = true
-        if (edit.historyDisabled) return TileDelta(emptyMap(), emptyMap())
+        if (edit.historyDisabled) return TileDelta(emptyMap(), emptyMap(), truncated = true)
         val after = LinkedHashMap<Long, Bitmap?>()
         var afterBytes = edit.snapshotBytes
         edit.before.keys.forEach { k ->
@@ -182,7 +183,7 @@ internal class TileBitmapStore(
                 edit.before.values.forEach { if (it != null && !it.isRecycled) it.recycle() }
                 after.values.forEach { if (it != null && !it.isRecycled) it.recycle() }
                 afterCopy?.recycle()
-                return TileDelta(emptyMap(), emptyMap())
+                return TileDelta(emptyMap(), emptyMap(), truncated = true)
             }
             after[k] = afterCopy
         }
