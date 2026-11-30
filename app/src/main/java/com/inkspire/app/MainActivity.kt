@@ -358,26 +358,38 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                             val extension = display.substringAfterLast('.', "").lowercase()
                             val isInk = extension == "ink"
                             val isPsd = extension == "psd"
-                            val nativeDocument = if (isInk) context.contentResolver.openInputStream(uri)?.use { InkDocumentBridge.read(it) } else null
-                            val importedLayers = if (nativeDocument != null) InkDocumentBridge.toPsdLayers(nativeDocument) else if (isPsd) runCatching {
-                                context.contentResolver.openInputStream(uri)?.use { PsdCodec.readLayers(it) }
-                            }.getOrNull() else null
-                            if (!importedLayers.isNullOrEmpty()) {
-                                if (nativeDocument != null) { surface?.replaceNativeDocument(nativeDocument); activeDpi = nativeDocument.metadata.dpi; activeUnit = nativeDocument.metadata.unit } else { surface?.replaceLayers(importedLayers); activeDpi = 300; activeUnit = "px" }
+                            val nativeDocument = if (isInk) context.contentResolver.openInputStream(uri)?.use { InkDocumentBridge.readTiled(it) } else null
+                            if (nativeDocument != null) {
+                                surface?.replaceTiledDocument(nativeDocument)
+                                activeDpi = nativeDocument.metadata.dpi
+                                activeUnit = nativeDocument.metadata.unit
                                 activeDocumentName = display
                                 currentSaveUri = uri
                                 lastSavedBitmap = surface?.snapshot()
                                 hasUnsavedChanges = false
                             } else {
-                                val loaded = context.contentResolver.openInputStream(uri)?.use { input ->
-                                    if (isPsd) PsdCodec.readFlattened(input) else BitmapFactory.decodeStream(input)
-                                }
-                                if (loaded != null) {
-                                    surface?.replaceBitmap(loaded)
+                                val importedLayers = if (isPsd) runCatching {
+                                    context.contentResolver.openInputStream(uri)?.use { PsdCodec.readLayers(it) }
+                                }.getOrNull() else null
+                                if (!importedLayers.isNullOrEmpty()) {
+                                    surface?.replaceLayers(importedLayers)
+                                    activeDpi = 300
+                                    activeUnit = "px"
                                     activeDocumentName = display
                                     currentSaveUri = uri
                                     lastSavedBitmap = surface?.snapshot()
                                     hasUnsavedChanges = false
+                                } else {
+                                    val loaded = context.contentResolver.openInputStream(uri)?.use { input ->
+                                        if (isPsd) PsdCodec.readFlattened(input) else BitmapFactory.decodeStream(input)
+                                    }
+                                    if (loaded != null) {
+                                        surface?.replaceBitmap(loaded)
+                                        activeDocumentName = display
+                                        currentSaveUri = uri
+                                        lastSavedBitmap = surface?.snapshot()
+                                        hasUnsavedChanges = false
+                                    }
                                 }
                             }
                         }
@@ -411,11 +423,10 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                             val extension = uri?.lastPathSegment?.substringAfterLast('.', "")?.lowercase()
                             when {
                                 uri != null && extension == "ink" -> {
-                                    val document = context.contentResolver.openInputStream(uri)!!.use { InkDocumentBridge.read(it) }
-                                    surface?.replaceNativeDocument(document)
+                                    val document = context.contentResolver.openInputStream(uri)!!.use { InkDocumentBridge.readTiled(it) }
+                                    surface?.replaceTiledDocument(document)
                                     activeDpi = document.metadata.dpi
                                     activeUnit = document.metadata.unit
-                                    document.layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
                                 }
                                 uri != null && extension == "psd" -> {
                                     val layers = context.contentResolver.openInputStream(uri)!!.use { PsdCodec.readLayers(it) }
@@ -429,11 +440,10 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                                     val safe = activeDocumentName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "Artwork" }
                                     val file = File(context.filesDir, "$safe.ink")
                                     if (file.exists()) {
-                                        val document = file.inputStream().buffered().use { InkDocumentBridge.read(it) }
-                                        surface?.replaceNativeDocument(document)
+                                        val document = file.inputStream().buffered().use { InkDocumentBridge.readTiled(it) }
+                                        surface?.replaceTiledDocument(document)
                                         activeDpi = document.metadata.dpi
                                         activeUnit = document.metadata.unit
-                                        document.layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
                                     } else lastSavedBitmap?.let { surface?.replaceBitmap(it) }
                                 }
                             }
@@ -675,11 +685,10 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                     val localDocument = File(context.filesDir, "$safeName.ink")
                     if (loadExisting && localDocument.exists()) {
                         runCatching {
-                            val loaded = localDocument.inputStream().buffered().use { InkDocumentBridge.read(it) }
-                            view.replaceNativeDocument(loaded)
+                            val loaded = localDocument.inputStream().buffered().use { InkDocumentBridge.readTiled(it) }
+                            view.replaceTiledDocument(loaded)
                             activeDpi = loaded.metadata.dpi
                             activeUnit = loaded.metadata.unit
-                            loaded.layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
                             hasUnsavedChanges = false
                         }
                     }
