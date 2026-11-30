@@ -1351,6 +1351,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
 
     fun rotateCanvas90() {
         saveHistoryState()
+        val oldWidth = documentWidth
         val oldHeight = documentHeight
         layers.forEach { layer ->
             val transformed = layer.tiles.transformed(TileTransform.ROTATE_CW)
