@@ -260,7 +260,10 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                     onOpen = { uri ->
                         runCatching {
                             val display = uri.lastPathSegment?.substringAfterLast('/') ?: "Untitled"
-                            val isPsd = display.substringAfterLast('.', "").equals("psd", true)
+                            val extension = display.substringAfterLast('.', "").lowercase()
+                            val isInk = extension == "ink"
+                            val isPsd = extension == "psd"
+                            val nativeDocument = if (isInk) context.contentResolver.openInputStream(uri)?.use { InkDocumentBridge.read(it) } else null
                             val importedLayers = if (nativeDocument != null) InkDocumentBridge.toPsdLayers(nativeDocument) else if (isPsd) runCatching {
                                 context.contentResolver.openInputStream(uri)?.use { PsdCodec.readLayers(it) }
                             }.getOrNull() else null
