@@ -280,76 +280,136 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onSave: (Bitmap) -
     }
 
     Column(Modifier.fillMaxSize().background(AppBg)) {
-        // Dedicated desktop-style menu bar. Kept separate from the tool/options strip below.
+        // Desktop-style menu bar with a dedicated File dropdown.
         Column(Modifier.fillMaxWidth().background(Color(0xFF242529))) {
-            Row(
-                Modifier.fillMaxWidth().height(50.dp).padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "INKSPIRE",
-                    color = Accent,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.6.sp
-                )
+            Row(Modifier.fillMaxWidth().height(50.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("INKSPIRE", color = Accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
                 Spacer(Modifier.width(22.dp))
-                listOf("File", "Edit", "View", "Layer", "Select", "Filter").forEach { menu ->
+                InkspireFileMenu(
+                    documentName = activeDocumentName,
+                    onNew = onNewDocument,
+                    onClose = onBack,
+                    onOpen = { uri ->
+                        runCatching {
+                            val display = uri.lastPathSegment?.substringAfterLast('/') ?: "Untitled"
+                            val loaded = context.contentResolver.openInputStream(uri)?.use { input ->
+                                if (display.substringAfterLast('.', "").equals("psd", true)) PsdCodec.readFlattened(input)
+                                else BitmapFactory.decodeStream(input)
+                            }
+                            if (loaded != null) {
+                                surface?.replaceBitmap(loaded)
+                                activeDocumentName = display
+                                lastSavedBitmap = surface?.snapshot()
+                            }
+                        }
+                    },
+                    onSave = {
+                        surface?.let { val snap = it.snapshot(); onSave(snap); lastSavedBitmap = snap.copy(Bitmap.Config.ARGB_8888, false) }
+                    },
+                    onSaveAs = { uri ->
+                        surface?.snapshot()?.let { snap ->
+                            context.contentResolver.openOutputStream(uri)?.use { PsdCodec.writeFlattened(snap, it) }
+                            lastSavedBitmap = snap.copy(Bitmap.Config.ARGB_8888, false)
+                            activeDocumentName = uri.lastPathSegment?.substringAfterLast('/') ?: activeDocumentName
+                        }
+                    },
+                    onSaveDuplicate = { uri ->
+                        surface?.snapshot()?.let { snap -> context.contentResolver.openOutputStream(uri)?.use { PsdCodec.writeFlattened(snap, it) } }
+                    },
+                    onRevert = { lastSavedBitmap?.let { surface?.replaceBitmap(it) } },
+                    onExport = { uri, mime ->
+                        surface?.snapshot()?.let { snap ->
+                            context.contentResolver.openOutputStream(uri)?.use { output ->
+                                when (mime) {
+                                    "image/vnd.adobe.photoshop" -> PsdCodec.writeFlattened(snap, output)
+                                    "image/tiff" -> PsdCodec.writeTiff(snap, output)
+                                    "image/jpeg" -> snap.compress(Bitmap.CompressFormat.JPEG, 95, output)
+                                    "image/webp" -> snap.compress(Bitmap.CompressFormat.WEBP, 95, output)
+                                    else -> snap.compress(Bitmap.CompressFormat.PNG, 100, output)
+                                }
+                            }
+                        }
+                    },
+                    onImport = { uri, asLayer ->
+                        runCatching {
+                            val display = uri.lastPathSegment?.substringAfterLast('/') ?: "Imported"
+                            val loaded = context.contentResolver.openInputStream(uri)?.use { input ->
+                                if (display.substringAfterLast('.', "").equals("psd", true)) PsdCodec.readFlattened(input)
+                                else BitmapFactory.decodeStream(input)
+                            }
+                            if (loaded != null) {
+                                if (asLayer) surface?.mergeBitmap(loaded) else {
+                                    surface?.replaceBitmap(loaded)
+                                    activeDocumentName = display
+                                    lastSavedBitmap = surface?.snapshot()
+                                }
+                            }
+                        }
+                    },
+                    onPreferences = { fileDialog = "Preferences" },
+                    onShortcuts = { fileDialog = "Shortcut Settings" },
+                    onPenPressure = { fileDialog = "Pen Pressure Settings" },
+                    onManageFonts = { fileDialog = "Manage Fonts" }
+                )
+                listOf("Edit", "View", "Layer", "Select", "Filter").forEach { menu ->
                     Box {
-                        Text(
-                            menu,
-                            color = if (openMenu == menu) Accent else TextMain,
-                            fontSize = 13.sp,
+                        Text(menu, color = if (openMenu == menu) Accent else TextMain, fontSize = 13.sp,
                             fontWeight = if (openMenu == menu) FontWeight.SemiBold else FontWeight.Normal,
-                            modifier = Modifier
-                                .clickable { openMenu = if (openMenu == menu) "" else menu }
-                                .padding(horizontal = 10.dp, vertical = 15.dp)
-                        )
-                        DropdownMenu(
-                            expanded = openMenu == menu,
-                            onDismissRequest = { openMenu = "" },
-                            modifier = Modifier.background(Panel)
-                        ) {
+                            modifier = Modifier.clickable { openMenu = if (openMenu == menu) "" else menu }.padding(horizontal = 10.dp, vertical = 15.dp))
+                        DropdownMenu(expanded = openMenu == menu, onDismissRequest = { openMenu = "" }, modifier = Modifier.background(Panel)) {
                             menuItems.forEach { item ->
-                                DropdownMenuItem(
-                                    text = { Text(item, color = TextMain, fontSize = 13.sp) },
-                                    onClick = {
-                                        when (item) {
-                                            "Save PNG" -> surface?.let { onSave(it.snapshot()) }
-                                            "Back to Home" -> onBack()
-                                            "Undo" -> surface?.undo()
-                                            "Redo" -> { }
-                                            "Toggle left tools" -> leftPanelVisible = !leftPanelVisible
-                                            "Toggle right panel" -> rightPanelVisible = !rightPanelVisible
-                                            "Reset workspace panels" -> { leftPanelVisible = true; rightPanelVisible = true }
-                                            "New layer", "Duplicate layer" -> layerCount++
-                                            "Delete layer" -> if (layerCount > 1) layerCount--
-                                        }
-                                        openMenu = ""
+                                DropdownMenuItem(text = { Text(item, color = TextMain, fontSize = 13.sp) }, onClick = {
+                                    when (item) {
+                                        "Undo" -> surface?.undo()
+                                        "Redo" -> { }
+                                        "Toggle left tools" -> leftPanelVisible = !leftPanelVisible
+                                        "Toggle right panel" -> rightPanelVisible = !rightPanelVisible
+                                        "Reset workspace panels" -> { leftPanelVisible = true; rightPanelVisible = true }
+                                        "New layer", "Duplicate layer" -> layerCount++
+                                        "Delete layer" -> if (layerCount > 1) layerCount--
                                     }
-                                )
+                                    openMenu = ""
+                                })
                             }
                         }
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                Text(name, color = TextMuted, fontSize = 11.sp, maxLines = 1)
+                Text(activeDocumentName, color = TextMuted, fontSize = 11.sp, maxLines = 1)
                 Spacer(Modifier.width(12.dp))
-                Text(
-                    "Save",
-                    color = Accent,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable { surface?.let { onSave(it.snapshot()) } }.padding(7.dp)
-                )
-                Text(
-                    "Home",
-                    color = TextMuted,
-                    fontSize = 12.sp,
-                    modifier = Modifier.clickable(onClick = onBack).padding(7.dp)
-                )
+                Text("Save", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable { surface?.let { val snap = it.snapshot(); onSave(snap); lastSavedBitmap = snap.copy(Bitmap.Config.ARGB_8888, false) } }.padding(7.dp))
+                Text("Home", color = TextMuted, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onBack).padding(7.dp))
             }
             Divider(color = Panel2, thickness = 1.dp)
+        }
+
+        if (fileDialog.isNotBlank()) {
+            AlertDialog(
+                onDismissRequest = { fileDialog = "" },
+                containerColor = Panel,
+                title = { Text(fileDialog, color = TextMain) },
+                text = {
+                    when (fileDialog) {
+                        "Preferences" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Default document format: PSD", color = TextMain)
+                            Text("Recent documents: last 5 opened files", color = TextMuted, fontSize = 12.sp)
+                        }
+                        "Shortcut Settings" -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("New document — Ctrl + N", color = TextMain, fontSize = 12.sp)
+                            Text("Open — Ctrl + O", color = TextMain, fontSize = 12.sp)
+                            Text("Save — Ctrl + S", color = TextMain, fontSize = 12.sp)
+                            Text("Close — Ctrl + W", color = TextMain, fontSize = 12.sp)
+                        }
+                        "Pen Pressure Settings" -> Column {
+                            Text("Pressure response: " + (pressureSensitivity * 100).toInt() + "%", color = TextMain)
+                            Slider(value = pressureSensitivity, onValueChange = { pressureSensitivity = it }, valueRange = 0.1f..2f)
+                        }
+                        else -> Text("Font management will connect to editable text layers when the text tool is implemented.", color = TextMuted, fontSize = 12.sp)
+                    }
+                },
+                confirmButton = { TextButton(onClick = { fileDialog = "" }) { Text("Done", color = Accent) } }
+            )
         }
 
         Row(Modifier.fillMaxWidth().height(42.dp).background(Panel2).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
