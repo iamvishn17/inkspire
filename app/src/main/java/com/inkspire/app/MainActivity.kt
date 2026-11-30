@@ -270,6 +270,8 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
     var activeDocumentName by remember(name) { mutableStateOf(name) }
     var lastSavedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var currentSaveUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var hasUnsavedChanges by remember { mutableStateOf(false) }
+    var showClosePrompt by remember { mutableStateOf(false) }
     var fileDialog by remember { mutableStateOf("") }
     var pressureSensitivity by remember { mutableFloatStateOf(1f) }
     val context = LocalContext.current
@@ -296,7 +298,7 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                 InkspireFileMenu(
                     documentName = activeDocumentName,
                     onNew = onNewDocument,
-                    onClose = onBack,
+                    onClose = { if (hasUnsavedChanges) showClosePrompt = true else onBack() },
                     onOpen = { uri ->
                         runCatching {
                             val display = uri.lastPathSegment?.substringAfterLast('/') ?: "Untitled"
@@ -309,6 +311,7 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                                 activeDocumentName = display
                                 currentSaveUri = uri
                                 lastSavedBitmap = surface?.snapshot()
+                                hasUnsavedChanges = false
                             }
                         }
                     },
@@ -319,6 +322,7 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                             if (target != null) context.contentResolver.openOutputStream(target)?.use { PsdCodec.writeFlattened(snap, it) }
                             else onSave(snap)
                             lastSavedBitmap = snap.copy(Bitmap.Config.ARGB_8888, false)
+                            hasUnsavedChanges = false
                         }
                     },
                     onSaveAs = { uri ->
@@ -326,13 +330,14 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                             context.contentResolver.openOutputStream(uri)?.use { PsdCodec.writeFlattened(snap, it) }
                             lastSavedBitmap = snap.copy(Bitmap.Config.ARGB_8888, false)
                             currentSaveUri = uri
+                            hasUnsavedChanges = false
                             activeDocumentName = uri.lastPathSegment?.substringAfterLast('/') ?: activeDocumentName
                         }
                     },
                     onSaveDuplicate = { uri ->
                         surface?.snapshot()?.let { snap -> context.contentResolver.openOutputStream(uri)?.use { PsdCodec.writeFlattened(snap, it) } }
                     },
-                    onRevert = { lastSavedBitmap?.let { surface?.replaceBitmap(it) } },
+                    onRevert = { lastSavedBitmap?.let { surface?.replaceBitmap(it); hasUnsavedChanges = false } },
                     onExport = { uri, mime ->
                         surface?.snapshot()?.let { snap ->
                             context.contentResolver.openOutputStream(uri)?.use { output ->
@@ -354,11 +359,12 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                                 else BitmapFactory.decodeStream(input)
                             }
                             if (loaded != null) {
-                                if (asLayer) surface?.mergeBitmap(loaded) else {
+                                if (asLayer) { surface?.mergeBitmap(loaded); hasUnsavedChanges = true } else {
                                     surface?.replaceBitmap(loaded)
                                     activeDocumentName = display
                                     currentSaveUri = null
                                     lastSavedBitmap = surface?.snapshot()
+                                    hasUnsavedChanges = false
                                 }
                             }
                         }
@@ -400,10 +406,38 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                         val target = currentSaveUri
                         if (target != null) context.contentResolver.openOutputStream(target)?.use { PsdCodec.writeFlattened(snap, it) } else onSave(snap)
                         lastSavedBitmap = snap.copy(Bitmap.Config.ARGB_8888, false)
+                        hasUnsavedChanges = false
                     } }.padding(7.dp))
                 Text("Home", color = TextMuted, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onBack).padding(7.dp))
             }
             Divider(color = Panel2, thickness = 1.dp)
+        }
+
+        if (showClosePrompt) {
+            AlertDialog(
+                onDismissRequest = { showClosePrompt = false },
+                containerColor = Panel,
+                title = { Text("Unsaved changes", color = TextMain) },
+                text = { Text("Save your changes before closing this document?", color = TextMuted) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        surface?.let { view ->
+                            val snap = view.snapshot()
+                            val target = currentSaveUri
+                            if (target != null) context.contentResolver.openOutputStream(target)?.use { PsdCodec.writeFlattened(snap, it) } else onSave(snap)
+                        }
+                        showClosePrompt = false
+                        hasUnsavedChanges = false
+                        onBack()
+                    }) { Text("Save & Close", color = Accent) }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = { showClosePrompt = false; onBack() }) { Text("Discard") }
+                        TextButton(onClick = { showClosePrompt = false }) { Text("Cancel") }
+                    }
+                }
+            )
         }
 
         if (fileDialog.isNotBlank()) {
@@ -475,7 +509,11 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
             }
 
             Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFF37393D)).padding(10.dp), contentAlignment = Alignment.Center) {
-                AndroidView(factory = { ctx -> InkCanvasView(ctx).also { surface = it; it.setBrush(selectedColor, brushSize, selectedTool == "Eraser") } },
+                AndroidView(factory = { ctx -> InkCanvasView(ctx).also { view ->
+                    surface = view
+                    view.onContentChanged = { hasUnsavedChanges = true }
+                    view.setBrush(selectedColor, brushSize, selectedTool == "Eraser")
+                } },
                     modifier = Modifier.fillMaxSize(),
                     update = { it.setBrush(selectedColor, brushSize, selectedTool == "Eraser") })
             }
@@ -543,6 +581,7 @@ private class InkCanvasView(context: Context) : View(context) {
     private var size = 7f
     private var eraser = false
     private var pressureSensitivity = 1f
+    var onContentChanged: (() -> Unit)? = null
     private var zoom = 1f
     private var offsetX = 0f
     private var offsetY = 0f
@@ -597,6 +636,7 @@ private class InkCanvasView(context: Context) : View(context) {
         val w = source.width * scale
         val h = source.height * scale
         canvas.drawBitmap(source, null, android.graphics.RectF((2048f - w) / 2f, (2048f - h) / 2f, (2048f + w) / 2f, (2048f + h) / 2f), bitmapPaint)
+        onContentChanged?.invoke()
         invalidate()
     }
 
@@ -606,6 +646,7 @@ private class InkCanvasView(context: Context) : View(context) {
             canvas.drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
             canvas.drawBitmap(previous, 0f, 0f, null)
             previous.recycle()
+            onContentChanged?.invoke()
             invalidate()
         }
     }
@@ -668,6 +709,7 @@ private class InkCanvasView(context: Context) : View(context) {
         }
         drawing = false
         parent?.requestDisallowInterceptTouchEvent(false)
+        onContentChanged?.invoke()
         invalidate()
     }
 
