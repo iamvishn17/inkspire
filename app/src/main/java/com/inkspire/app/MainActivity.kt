@@ -1214,17 +1214,27 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
 
     fun replaceNativeDocument(document: InkDocumentFormat.Document) {
         require(document.layers.isNotEmpty())
-        documentWidth = document.metadata.width
-        documentHeight = document.metadata.height
-        documentBackground = document.metadata.background
-        val prepared = document.layers.map { source ->
-            CanvasLayer(nextLayerId++, source.name, TileBitmapStore.fromBitmap(source.bitmap),
-                source.visible, source.opacity, source.blendMode, source.locked)
+        val newWidth = document.metadata.width
+        val newHeight = document.metadata.height
+        require(newWidth in 1..InkDocumentFormat.MAX_DIMENSION && newHeight in 1..InkDocumentFormat.MAX_DIMENSION)
+        require(newWidth.toLong() * newHeight.toLong() * document.layers.size.toLong() <= InkDocumentFormat.MAX_PIXELS)
+        val prepared = mutableListOf<CanvasLayer>()
+        try {
+            document.layers.forEach { source ->
+                prepared.add(CanvasLayer(nextLayerId++, source.name, TileBitmapStore.fromBitmap(source.bitmap),
+                    source.visible, source.opacity, source.blendMode, source.locked))
+            }
+        } catch (error: Throwable) {
+            prepared.forEach { it.tiles.release() }
+            throw error
         }
         layers.forEach { it.tiles.release() }
         layers.clear()
         clearHistory()
         layers.addAll(prepared)
+        documentWidth = newWidth
+        documentHeight = newHeight
+        documentBackground = document.metadata.background
         document.layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
         selectedLayerId = layers.last().id
         zoom = 1f
@@ -1236,22 +1246,30 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
 
     fun replaceLayers(sourceLayers: List<PsdLayer>) {
         if (sourceLayers.isEmpty()) return
-        documentWidth = sourceLayers.first().bitmap.width
-        documentHeight = sourceLayers.first().bitmap.height
-        documentBackground = "white"
-        require(sourceLayers.all { it.bitmap.width == documentWidth && it.bitmap.height == documentHeight }) {
+        val newWidth = sourceLayers.first().bitmap.width
+        val newHeight = sourceLayers.first().bitmap.height
+        require(sourceLayers.all { it.bitmap.width == newWidth && it.bitmap.height == newHeight }) {
             "Imported layers must share the same dimensions."
         }
-        require(documentWidth.toLong() * documentHeight.toLong() * sourceLayers.size.toLong() <= InkDocumentFormat.MAX_PIXELS) {
+        require(newWidth.toLong() * newHeight.toLong() * sourceLayers.size.toLong() <= InkDocumentFormat.MAX_PIXELS) {
             "Imported document exceeds Inkspire's memory safety limit."
         }
-        val prepared = sourceLayers.map { source ->
-            CanvasLayer(nextLayerId++, source.name, TileBitmapStore.fromBitmap(source.bitmap), source.visible, source.opacity)
+        val prepared = mutableListOf<CanvasLayer>()
+        try {
+            sourceLayers.forEach { source ->
+                prepared.add(CanvasLayer(nextLayerId++, source.name, TileBitmapStore.fromBitmap(source.bitmap), source.visible, source.opacity))
+            }
+        } catch (error: Throwable) {
+            prepared.forEach { it.tiles.release() }
+            throw error
         }
         layers.forEach { it.tiles.release() }
         layers.clear()
         clearHistory()
         layers.addAll(prepared)
+        documentWidth = newWidth
+        documentHeight = newHeight
+        documentBackground = "white"
         sourceLayers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
         selectedLayerId = layers.last().id
         publishLayers()
