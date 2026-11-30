@@ -519,10 +519,34 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
     }
 }
 
+internal data class LayerUiState(
+    val id: Int,
+    val name: String,
+    val visible: Boolean,
+    val opacity: Float,
+    val selected: Boolean
+)
+
+private data class CanvasLayer(
+    val id: Int,
+    var name: String,
+    var bitmap: Bitmap,
+    var visible: Boolean = true,
+    var opacity: Float = 1f
+)
+
+private data class CanvasHistoryLayer(
+    val id: Int,
+    val name: String,
+    val bitmap: Bitmap,
+    val visible: Boolean,
+    val opacity: Float
+)
+
+private data class CanvasHistory(val layers: List<CanvasHistoryLayer>, val selectedId: Int)
+
 private class InkCanvasView(context: Context) : View(context) {
     private val documentSize = 2048f
-    private var bitmap = Bitmap.createBitmap(2048, 2048, Bitmap.Config.ARGB_8888)
-    private var canvas = NativeCanvas(bitmap)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -536,13 +560,17 @@ private class InkCanvasView(context: Context) : View(context) {
         isDither = true
     }
     private val path = Path()
-    private val undoStack = ArrayDeque<Bitmap>()
-    private val redoStack = ArrayDeque<Bitmap>()
+    private val layers = mutableListOf<CanvasLayer>()
+    private val undoStack = ArrayDeque<CanvasHistory>()
+    private val redoStack = ArrayDeque<CanvasHistory>()
+    private var nextLayerId = 1
+    private var selectedLayerId = 1
     private var color = android.graphics.Color.BLACK
     private var size = 7f
     private var eraser = false
     private var pressureSensitivity = 1f
     var onContentChanged: (() -> Unit)? = null
+    var onLayersChanged: ((List<LayerUiState>) -> Unit)? = null
     private var zoom = 1f
     private var offsetX = 0f
     private var offsetY = 0f
@@ -555,6 +583,13 @@ private class InkCanvasView(context: Context) : View(context) {
     private var lastPinchDistance = 0f
     private var drawing = false
     private var pinching = false
+    private val activeLayer: CanvasLayer
+        get() = layers.first { it.id == selectedLayerId }
+
+    init {
+        layers.add(CanvasLayer(nextLayerId++, "Layer 1", Bitmap.createBitmap(2048, 2048, Bitmap.Config.ARGB_8888)))
+        publishLayers()
+    }
 
     private fun fitScale(): Float =
         (minOf(width / documentSize, height / documentSize) * 0.88f).coerceAtLeast(0.01f)
@@ -574,7 +609,161 @@ private class InkCanvasView(context: Context) : View(context) {
 
     fun setPressureSensitivity(value: Float) { pressureSensitivity = value.coerceIn(0.1f, 2f) }
 
-    fun snapshot(): Bitmap = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+    private fun makeComposite(): Bitmap {
+        val result = Bitmap.createBitmap(2048, 2048, Bitmap.Config.ARGB_8888)
+        val target = NativeCanvas(result)
+        for (layer in layers) {
+            if (!layer.visible || layer.opacity <= 0f) continue
+            bitmapPaint.alpha = (layer.opacity * 255f).toInt().coerceIn(0, 255)
+            target.drawBitmap(layer.bitmap, 0f, 0f, bitmapPaint)
+        }
+        bitmapPaint.alpha = 255
+        return result
+    }
+
+    fun snapshot(): Bitmap = makeComposite()
+
+    fun layerData(): List<PsdLayer> =
+        layers.map { PsdLayer(it.name, it.bitmap, it.visible, it.opacity) }
+
+    private fun publishLayers() {
+        onLayersChanged?.invoke(layers.map {
+            LayerUiState(it.id, it.name, it.visible, it.opacity, it.id == selectedLayerId)
+        })
+    }
+
+    private fun saveHistoryState() {
+        val copy = CanvasHistory(
+            layers.map { CanvasHistoryLayer(it.id, it.name, it.bitmap.copy(Bitmap.Config.ARGB_8888, false), it.visible, it.opacity) },
+            selectedLayerId
+        )
+        undoStack.addLast(copy)
+        while (undoStack.size > 8) recycleHistory(undoStack.removeFirst())
+        redoStack.forEach { recycleHistory(it) }
+        redoStack.clear()
+    }
+
+    private fun recycleHistory(history: CanvasHistory) {
+        history.layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
+    }
+
+    private fun restoreHistory(history: CanvasHistory) {
+        layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
+        layers.clear()
+        history.layers.forEach { layers.add(CanvasLayer(it.id, it.name, it.bitmap, it.visible, it.opacity)) }
+        selectedLayerId = history.selectedId.takeIf { id -> layers.any { it.id == id } } ?: layers.last().id
+        nextLayerId = maxOf(nextLayerId, (layers.maxOfOrNull { it.id } ?: 0) + 1)
+        publishLayers()
+        onContentChanged?.invoke()
+        invalidate()
+    }
+
+    fun undo() {
+        if (undoStack.isEmpty()) return
+        redoStack.addLast(CanvasHistory(
+            layers.map { CanvasHistoryLayer(it.id, it.name, it.bitmap.copy(Bitmap.Config.ARGB_8888, false), it.visible, it.opacity) },
+            selectedLayerId
+        ))
+        restoreHistory(undoStack.removeLast())
+    }
+
+    fun redo() {
+        if (redoStack.isEmpty()) return
+        undoStack.addLast(CanvasHistory(
+            layers.map { CanvasHistoryLayer(it.id, it.name, it.bitmap.copy(Bitmap.Config.ARGB_8888, false), it.visible, it.opacity) },
+            selectedLayerId
+        ))
+        restoreHistory(redoStack.removeLast())
+    }
+
+    private fun clearHistory() {
+        undoStack.forEach { recycleHistory(it) }
+        redoStack.forEach { recycleHistory(it) }
+        undoStack.clear()
+        redoStack.clear()
+    }
+
+    fun addLayer() {
+        saveHistoryState()
+        val layer = CanvasLayer(nextLayerId++, "Layer ${nextLayerId - 1}", Bitmap.createBitmap(2048, 2048, Bitmap.Config.ARGB_8888))
+        layers.add(layer)
+        selectedLayerId = layer.id
+        publishLayers()
+        onContentChanged?.invoke()
+        invalidate()
+    }
+
+    fun duplicateLayer() {
+        saveHistoryState()
+        val source = activeLayer
+        val copy = CanvasLayer(nextLayerId++, source.name + " copy", source.bitmap.copy(Bitmap.Config.ARGB_8888, false), source.visible, source.opacity)
+        layers.add(layers.indexOf(source) + 1, copy)
+        selectedLayerId = copy.id
+        publishLayers()
+        onContentChanged?.invoke()
+        invalidate()
+    }
+
+    fun deleteLayer() {
+        if (layers.size <= 1) return
+        saveHistoryState()
+        val index = layers.indexOf(activeLayer)
+        val removed = layers.removeAt(index)
+        removed.bitmap.recycle()
+        selectedLayerId = layers[(index - 1).coerceAtLeast(0)].id
+        publishLayers()
+        onContentChanged?.invoke()
+        invalidate()
+    }
+
+    fun selectLayer(id: Int) {
+        if (layers.any { it.id == id }) {
+            selectedLayerId = id
+            publishLayers()
+            invalidate()
+        }
+    }
+
+    fun renameLayer(id: Int, name: String) {
+        val layer = layers.firstOrNull { it.id == id } ?: return
+        val clean = name.trim().take(80)
+        if (clean.isBlank() || clean == layer.name) return
+        saveHistoryState()
+        layer.name = clean
+        publishLayers()
+        onContentChanged?.invoke()
+    }
+
+    fun toggleLayerVisibility(id: Int) {
+        val layer = layers.firstOrNull { it.id == id } ?: return
+        saveHistoryState()
+        layer.visible = !layer.visible
+        publishLayers()
+        onContentChanged?.invoke()
+        invalidate()
+    }
+
+    fun setLayerOpacity(id: Int, opacity: Float) {
+        val layer = layers.firstOrNull { it.id == id } ?: return
+        val value = opacity.coerceIn(0f, 1f)
+        if (kotlin.math.abs(layer.opacity - value) < 0.01f) return
+        layer.opacity = value
+        publishLayers()
+        onContentChanged?.invoke()
+        invalidate()
+    }
+
+    fun moveLayer(id: Int, direction: Int) {
+        val index = layers.indexOfFirst { it.id == id }
+        val target = index + direction
+        if (index < 0 || target !in layers.indices) return
+        saveHistoryState()
+        val item = layers.removeAt(index)
+        layers.add(target, item)
+        publishLayers()
+        onContentChanged?.invoke()
+        invalidate()
+    }
 
     fun replaceBitmap(source: Bitmap) {
         val fitted = Bitmap.createBitmap(2048, 2048, Bitmap.Config.ARGB_8888)
@@ -582,74 +771,45 @@ private class InkCanvasView(context: Context) : View(context) {
         val scale = minOf(2048f / source.width, 2048f / source.height)
         val w = source.width * scale
         val h = source.height * scale
-        val fittedPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        target.drawBitmap(source, null, android.graphics.RectF((2048f - w) / 2f, (2048f - h) / 2f, (2048f + w) / 2f, (2048f + h) / 2f), fittedPaint)
-        bitmap.recycle()
-        bitmap = fitted
-        canvas = NativeCanvas(bitmap)
+        target.drawBitmap(source, null, android.graphics.RectF((2048f - w) / 2f, (2048f - h) / 2f, (2048f + w) / 2f, (2048f + h) / 2f), bitmapPaint)
+        layers.forEach { it.bitmap.recycle() }
+        layers.clear()
         clearHistory()
-        invalidate()
-    }
-
-    private fun clearHistory() {
-        undoStack.forEach { it.recycle() }
-        redoStack.forEach { it.recycle() }
-        undoStack.clear()
-        redoStack.clear()
-    }
-
-    private fun saveHistoryState() {
-        undoStack.addLast(bitmap.copy(Bitmap.Config.ARGB_8888, false))
-        while (undoStack.size > 20) undoStack.removeFirst().recycle()
-        redoStack.forEach { it.recycle() }
-        redoStack.clear()
-    }
-
-    private fun restoreBitmap(source: Bitmap) {
-        canvas.drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
-        canvas.drawBitmap(source, 0f, 0f, null)
+        val id = nextLayerId++
+        layers.add(CanvasLayer(id, "Layer 1", fitted))
+        selectedLayerId = id
+        publishLayers()
         onContentChanged?.invoke()
         invalidate()
     }
 
     fun mergeBitmap(source: Bitmap) {
-        saveHistoryState()
+        val fitted = Bitmap.createBitmap(2048, 2048, Bitmap.Config.ARGB_8888)
+        val target = NativeCanvas(fitted)
         val scale = minOf(2048f / source.width, 2048f / source.height)
         val w = source.width * scale
         val h = source.height * scale
-        canvas.drawBitmap(source, null, android.graphics.RectF((2048f - w) / 2f, (2048f - h) / 2f, (2048f + w) / 2f, (2048f + h) / 2f), bitmapPaint)
+        target.drawBitmap(source, null, android.graphics.RectF((2048f - w) / 2f, (2048f - h) / 2f, (2048f + w) / 2f, (2048f + h) / 2f), bitmapPaint)
+        saveHistoryState()
+        val layer = CanvasLayer(nextLayerId++, "Imported layer", fitted)
+        layers.add(layer)
+        selectedLayerId = layer.id
+        publishLayers()
         onContentChanged?.invoke()
         invalidate()
     }
 
-    fun undo() {
-        if (undoStack.isNotEmpty()) {
-            redoStack.addLast(bitmap.copy(Bitmap.Config.ARGB_8888, false))
-            val previous = undoStack.removeLast()
-            restoreBitmap(previous)
-            previous.recycle()
-        }
-    }
-
-    fun redo() {
-        if (redoStack.isNotEmpty()) {
-            undoStack.addLast(bitmap.copy(Bitmap.Config.ARGB_8888, false))
-            val next = redoStack.removeLast()
-            restoreBitmap(next)
-            next.recycle()
-        }
-    }
-
-    fun fillCanvas(color: Int) {
+    fun fillCanvas(fillColor: Int) {
         saveHistoryState()
-        canvas.drawColor(color)
+        val p = Paint().apply { color = fillColor; style = Paint.Style.FILL }
+        NativeCanvas(activeLayer.bitmap).drawColor(fillColor)
         onContentChanged?.invoke()
         invalidate()
     }
 
     fun clearCanvas() {
         saveHistoryState()
-        canvas.drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
+        layers.forEach { NativeCanvas(it.bitmap).drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR) }
         onContentChanged?.invoke()
         invalidate()
     }
@@ -668,11 +828,12 @@ private class InkCanvasView(context: Context) : View(context) {
 
     private fun transformCanvas(matrix: android.graphics.Matrix) {
         saveHistoryState()
-        val transformed = Bitmap.createBitmap(2048, 2048, Bitmap.Config.ARGB_8888)
-        NativeCanvas(transformed).drawBitmap(bitmap, matrix, bitmapPaint)
-        canvas.drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
-        canvas.drawBitmap(transformed, 0f, 0f, null)
-        transformed.recycle()
+        layers.forEach { layer ->
+            val transformed = Bitmap.createBitmap(2048, 2048, Bitmap.Config.ARGB_8888)
+            NativeCanvas(transformed).drawBitmap(layer.bitmap, matrix, bitmapPaint)
+            layer.bitmap.recycle()
+            layer.bitmap = transformed
+        }
         onContentChanged?.invoke()
         invalidate()
     }
@@ -687,7 +848,12 @@ private class InkCanvasView(context: Context) : View(context) {
         target.translate(-documentSize / 2f, -documentSize / 2f)
         val paper = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
         target.drawRect(0f, 0f, documentSize, documentSize, paper)
-        target.drawBitmap(bitmap, 0f, 0f, bitmapPaint)
+        for (layer in layers) {
+            if (!layer.visible || layer.opacity <= 0f) continue
+            bitmapPaint.alpha = (layer.opacity * 255f).toInt().coerceIn(0, 255)
+            target.drawBitmap(layer.bitmap, 0f, 0f, bitmapPaint)
+        }
+        bitmapPaint.alpha = 255
         target.restore()
     }
 
@@ -695,8 +861,9 @@ private class InkCanvasView(context: Context) : View(context) {
         val x = documentX(event.x)
         val y = documentY(event.y)
         saveHistoryState()
-        paint.color = if (eraser) android.graphics.Color.WHITE else color
+        paint.color = color
         paint.strokeWidth = size * max(0.15f, event.pressure) * pressureSensitivity
+        paint.xfermode = if (eraser) android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR) else null
         path.reset()
         path.moveTo(x, y)
         lastX = x
@@ -711,13 +878,13 @@ private class InkCanvasView(context: Context) : View(context) {
         if (!drawing) return
         val x = documentX(event.x)
         val y = documentY(event.y)
-        paint.strokeWidth = size * max(0.15f, event.pressure)
+        paint.strokeWidth = size * max(0.15f, event.pressure) * pressureSensitivity
         val midX = (lastX + x) / 2f
         val midY = (lastY + y) / 2f
         path.reset()
         path.moveTo(lastMidX, lastMidY)
         path.quadTo(lastX, lastY, midX, midY)
-        canvas.drawPath(path, paint)
+        NativeCanvas(activeLayer.bitmap).drawPath(path, paint)
         lastX = x
         lastY = y
         lastMidX = midX
@@ -730,8 +897,9 @@ private class InkCanvasView(context: Context) : View(context) {
             path.reset()
             path.moveTo(lastMidX, lastMidY)
             path.lineTo(lastX, lastY)
-            canvas.drawPath(path, paint)
+            NativeCanvas(activeLayer.bitmap).drawPath(path, paint)
         }
+        paint.xfermode = null
         drawing = false
         parent?.requestDisallowInterceptTouchEvent(false)
         onContentChanged?.invoke()
@@ -746,9 +914,7 @@ private class InkCanvasView(context: Context) : View(context) {
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val toolType = event.getToolType(event.actionIndex.coerceIn(0, event.pointerCount - 1))
-        val isStylus = toolType == MotionEvent.TOOL_TYPE_STYLUS ||
-            toolType == MotionEvent.TOOL_TYPE_ERASER
-
+        val isStylus = toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER
         if (isStylus || (drawing && event.pointerCount == 1)) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> beginStroke(event)
@@ -757,7 +923,6 @@ private class InkCanvasView(context: Context) : View(context) {
             }
             return true
         }
-
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 pinching = false
@@ -781,10 +946,9 @@ private class InkCanvasView(context: Context) : View(context) {
                     } else {
                         val oldZoom = zoom
                         val factor = newDistance / lastPinchDistance
-                        val newZoom = (zoom * factor).coerceIn(0.2f, 8f)
+                        zoom = (zoom * factor).coerceIn(0.2f, 8f)
                         val docX = documentSize / 2f + (midX - width / 2f - offsetX) / (fitScale() * oldZoom)
                         val docY = documentSize / 2f + (midY - height / 2f - offsetY) / (fitScale() * oldZoom)
-                        zoom = newZoom
                         offsetX = midX - width / 2f - (docX - documentSize / 2f) * fitScale() * zoom
                         offsetY = midY - height / 2f - (docY - documentSize / 2f) * fitScale() * zoom
                         lastPinchDistance = newDistance
