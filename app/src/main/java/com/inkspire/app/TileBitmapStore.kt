@@ -358,6 +358,7 @@ internal class TileBitmapStore(
             require(targetWidth > 0 && targetHeight > 0)
             require(targetWidth.toLong() * targetHeight.toLong() <= InkDocumentFormat.MAX_PIXELS)
             val store = TileBitmapStore(targetWidth, targetHeight, tileSize)
+            try {
             val scale = min(targetWidth.toFloat() / source.width, targetHeight.toFloat() / source.height)
             val drawWidth = source.width * scale
             val drawHeight = source.height * scale
@@ -382,10 +383,15 @@ internal class TileBitmapStore(
                 store.putTile(tx, ty, tile)
             }
             return store
+            } catch (error: Throwable) {
+                store.release()
+                throw error
+            }
         }
 
         fun fromBitmap(source: Bitmap, tileSize: Int = InkDocumentFormat.TILE_SIZE): TileBitmapStore {
             val store = TileBitmapStore(source.width, source.height, tileSize)
+            try {
             val columns = ceil(source.width / tileSize.toDouble()).toInt()
             val rows = ceil(source.height / tileSize.toDouble()).toInt()
             for (ty in 0 until rows) for (tx in 0 until columns) {
@@ -401,6 +407,10 @@ internal class TileBitmapStore(
                 store.putTile(tx, ty, tile)
             }
             return store
+            } catch (error: Throwable) {
+                store.release()
+                throw error
+            }
         }
     }
 }
