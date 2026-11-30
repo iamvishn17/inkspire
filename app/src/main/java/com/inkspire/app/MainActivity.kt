@@ -190,7 +190,7 @@ private fun HomeScreen(accountId: String, recent: List<String>, onCreate: () -> 
             }
         }
         Spacer(Modifier.weight(1f))
-        Text("INKSPIRE • VERSION 0.0.1 DEV", color = TextMuted, fontSize = 10.sp, letterSpacing = 1.sp)
+        Text("INKSPIRE • VERSION 0.0.3 DEV", color = TextMuted, fontSize = 10.sp, letterSpacing = 1.sp)
     }
 }
 
@@ -224,7 +224,7 @@ private fun NewDocumentDialog(onDismiss: () -> Unit, onCreate: (String, Int, Int
                 }
                 Text("Resolution (DPI)", color = TextMuted, fontSize = 11.sp)
                 DarkField(dpi, { dpi = it }, "300")
-                Text("Canvas: transparent • Default format: .ink", color = TextMuted, fontSize = 10.sp)
+                Text("Canvas: white • Default format: .ink", color = TextMuted, fontSize = 10.sp)
                 if (dimensionError.isNotBlank()) Text(dimensionError, color = Color(0xFFFF8A80), fontSize = 11.sp)
             }
         },
