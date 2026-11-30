@@ -277,7 +277,9 @@ private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, c
                                 context.contentResolver.openInputStream(uri)?.use { PsdCodec.readLayers(it) }
                             }.getOrNull() else null
                             if (!importedLayers.isNullOrEmpty()) {
-                                surface?.replaceLayers(importedLayers)
+                                if (nativeDocument != null) surface?.replaceNativeDocument(nativeDocument) else surface?.replaceLayers(importedLayers)
+                                projectWidth = nativeDocument?.metadata?.width ?: importedLayers.first().bitmap.width
+                                projectHeight = nativeDocument?.metadata?.height ?: importedLayers.first().bitmap.height
                                 activeDocumentName = display
                                 currentSaveUri = uri
                                 lastSavedBitmap = surface?.snapshot()
@@ -654,7 +656,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         documentWidth / 2f + (screenX - width / 2f - offsetX) / (fitScale() * zoom)
 
     private fun documentY(screenY: Float): Float =
-        documentSize / 2f + (screenY - height / 2f - offsetY) / (fitScale() * zoom)
+        documentHeight / 2f + (screenY - height / 2f - offsetY) / (fitScale() * zoom)
 
     fun setBrush(c: Int, s: Float, e: Boolean) {
         color = c
@@ -743,7 +745,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
 
     fun addLayer() {
         saveHistoryState()
-        val layer = CanvasLayer(nextLayerId++, "Layer ${nextLayerId - 1}", Bitmap.createBitmap(2048, 2048, Bitmap.Config.ARGB_8888))
+        val layer = CanvasLayer(nextLayerId++, "Layer ${nextLayerId - 1}", Bitmap.createBitmap(documentWidth, documentHeight, Bitmap.Config.ARGB_8888))
         layers.add(layer)
         selectedLayerId = layer.id
         publishLayers()
@@ -832,6 +834,27 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         invalidate()
     }
 
+    fun replaceNativeDocument(document: InkDocumentFormat.Document) {
+        require(document.layers.isNotEmpty())
+        documentWidth = document.metadata.width
+        documentHeight = document.metadata.height
+        val prepared = document.layers.map { source ->
+            CanvasLayer(nextLayerId++, source.name, source.bitmap.copy(Bitmap.Config.ARGB_8888, false),
+                source.visible, source.opacity)
+        }
+        layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
+        layers.clear()
+        clearHistory()
+        layers.addAll(prepared)
+        selectedLayerId = layers.last().id
+        zoom = 1f
+        offsetX = 0f
+        offsetY = 0f
+        publishLayers()
+        onContentChanged?.invoke()
+        invalidate()
+    }
+
     fun replaceLayers(sourceLayers: List<PsdLayer>) {
         if (sourceLayers.isEmpty()) return
         val prepared = sourceLayers.map { source ->
@@ -840,7 +863,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
             val w = source.bitmap.width * scale
             val h = source.bitmap.height * scale
             NativeCanvas(fitted).drawBitmap(source.bitmap, null,
-                android.graphics.RectF((2048f - w) / 2f, (2048f - h) / 2f, (2048f + w) / 2f, (2048f + h) / 2f), bitmapPaint)
+                android.graphics.RectF((documentWidth - w) / 2f, (documentHeight - h) / 2f, (documentWidth + w) / 2f, (documentHeight + h) / 2f), bitmapPaint)
             CanvasLayer(nextLayerId++, source.name, fitted, source.visible, source.opacity)
         }
         layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
@@ -857,7 +880,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     fun replaceBitmap(source: Bitmap) {
         val fitted = Bitmap.createBitmap(2048, 2048, Bitmap.Config.ARGB_8888)
         val target = NativeCanvas(fitted)
-        val scale = minOf(2048f / source.width, 2048f / source.height)
+        val scale = minOf(documentWidth.toFloat() / source.width, documentHeight.toFloat() / source.height)
         val w = source.width * scale
         val h = source.height * scale
         target.drawBitmap(source, null, android.graphics.RectF((2048f - w) / 2f, (2048f - h) / 2f, (2048f + w) / 2f, (2048f + h) / 2f), bitmapPaint)
@@ -917,7 +940,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     private fun transformCanvas(matrix: android.graphics.Matrix) {
         saveHistoryState()
         layers.forEach { layer ->
-            val transformed = Bitmap.createBitmap(2048, 2048, Bitmap.Config.ARGB_8888)
+            val transformed = Bitmap.createBitmap(documentWidth, documentHeight, Bitmap.Config.ARGB_8888)
             NativeCanvas(transformed).drawBitmap(layer.bitmap, matrix, bitmapPaint)
             layer.bitmap.recycle()
             layer.bitmap = transformed
