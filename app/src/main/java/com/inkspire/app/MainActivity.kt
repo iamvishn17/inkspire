@@ -279,6 +279,11 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
     var fileDialog by remember { mutableStateOf("") }
     var pressureSensitivity by remember { mutableFloatStateOf(1f) }
     val context = LocalContext.current
+    fun updateLastSavedBitmap(bitmap: Bitmap?) {
+        val previous = lastSavedBitmap
+        if (previous !== bitmap && previous != null && !previous.isRecycled) previous.recycle()
+        lastSavedBitmap = bitmap
+    }
     fun saveToUri(uri: android.net.Uri, view: InkCanvasView) {
         val extension = uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase()
         if (extension == "ink") {
@@ -377,7 +382,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                                 activeUnit = nativeDocument.metadata.unit
                                 activeDocumentName = display
                                 currentSaveUri = uri
-                                lastSavedBitmap = surface?.snapshot()
+                                updateLastSavedBitmap(surface?.snapshot())
                                 hasUnsavedChanges = false
                             } else {
                                 val importedLayers = if (isPsd) runCatching {
@@ -389,7 +394,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                                     activeUnit = "px"
                                     activeDocumentName = display
                                     currentSaveUri = uri
-                                    lastSavedBitmap = surface?.snapshot()
+                                    updateLastSavedBitmap(surface?.snapshot())
                                     hasUnsavedChanges = false
                                 } else {
                                     val loaded = context.contentResolver.openInputStream(uri)?.use { input ->
@@ -399,7 +404,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                                         surface?.replaceBitmap(loaded)
                                         activeDocumentName = display
                                         currentSaveUri = uri
-                                        lastSavedBitmap = surface?.snapshot()
+                                        updateLastSavedBitmap(surface?.snapshot())
                                         hasUnsavedChanges = false
                                     }
                                 }
@@ -412,7 +417,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                             val target = currentSaveUri
                             if (target != null) saveToUri(target, view)
                             else onSave(view.tiledDocument(activeDocumentName, activeDpi, activeUnit))
-                            lastSavedBitmap = snap.copy(Bitmap.Config.ARGB_8888, false)
+                            updateLastSavedBitmap(snap)
                             clearRecoveryCopies()
                             hasUnsavedChanges = false
                         }
@@ -420,7 +425,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                     onSaveAs = { uri ->
                         surface?.snapshot()?.let { snap ->
                             saveToUri(uri, surface ?: return@let)
-                            lastSavedBitmap = snap.copy(Bitmap.Config.ARGB_8888, false)
+                            updateLastSavedBitmap(snap)
                             currentSaveUri = uri
                             hasUnsavedChanges = false
                             activeDocumentName = uri.lastPathSegment?.substringAfterLast('/') ?: activeDocumentName
@@ -456,7 +461,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                                         surface?.replaceTiledDocument(document)
                                         activeDpi = document.metadata.dpi
                                         activeUnit = document.metadata.unit
-                                    } else lastSavedBitmap?.let { surface?.replaceBitmap(it) }
+                                    } else lastSavedBitmap?.let { saved -> surface?.replaceBitmap(saved.copy(Bitmap.Config.ARGB_8888, false)) }
                                 }
                             }
                             hasUnsavedChanges = false
@@ -503,7 +508,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                                     surface?.replaceBitmap(loaded)
                                     activeDocumentName = display
                                     currentSaveUri = null
-                                    lastSavedBitmap = surface?.snapshot()
+                                    updateLastSavedBitmap(surface?.snapshot())
                                     hasUnsavedChanges = false
                                 }
                             }
@@ -551,7 +556,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                         val snap = view.snapshot()
                         val target = currentSaveUri
                         if (target != null) saveToUri(target, view) else onSave(view.tiledDocument(activeDocumentName, activeDpi, activeUnit))
-                        lastSavedBitmap = snap.copy(Bitmap.Config.ARGB_8888, false)
+                        updateLastSavedBitmap(snap)
                         clearRecoveryCopies()
                         hasUnsavedChanges = false
                     } }.padding(7.dp))
@@ -600,7 +605,6 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                 confirmButton = {
                     TextButton(onClick = {
                         surface?.let { view ->
-                            val snap = view.snapshot()
                             val target = currentSaveUri
                             if (target != null) saveToUri(target, view) else onSave(view.tiledDocument(activeDocumentName, activeDpi, activeUnit))
                         }
@@ -717,7 +721,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                             hasUnsavedChanges = false
                         }
                     }
-                    lastSavedBitmap = view.snapshot()
+                    updateLastSavedBitmap(null)
                 } },
                     modifier = Modifier.fillMaxSize(),
                     update = { it.setBrush(selectedColor, brushSize, selectedTool == "Eraser") })
