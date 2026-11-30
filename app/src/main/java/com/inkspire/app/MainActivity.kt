@@ -199,6 +199,7 @@ private fun NewDocumentDialog(onDismiss: () -> Unit, onCreate: (String, Int, Int
     var dpi by remember { mutableStateOf("300") }
     var unit by remember { mutableStateOf("px") }
     var unitMenu by remember { mutableStateOf(false) }
+    var dimensionError by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Panel,
@@ -221,25 +222,29 @@ private fun NewDocumentDialog(onDismiss: () -> Unit, onCreate: (String, Int, Int
                 Text("Resolution (DPI)", color = TextMuted, fontSize = 11.sp)
                 DarkField(dpi, { dpi = it }, "300")
                 Text("Canvas: transparent • Default format: .ink", color = TextMuted, fontSize = 10.sp)
+                if (dimensionError.isNotBlank()) Text(dimensionError, color = Color(0xFFFF8A80), fontSize = 11.sp)
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                val resolution = dpi.toIntOrNull()?.coerceIn(1, 9600) ?: 300
-                fun toPixels(raw: String): Int {
-                    val value = raw.toDoubleOrNull()?.coerceAtLeast(1.0) ?: 3000.0
-                    val pixels = when (unit) {
-                        "in" -> value * resolution
-                        "cm" -> value * resolution / 2.54
-                        "mm" -> value * resolution / 25.4
-                        else -> value
+                runCatching {
+                    val resolution = dpi.toIntOrNull()?.coerceIn(1, 9600) ?: 300
+                    fun toPixels(raw: String): Int {
+                        val value = raw.toDoubleOrNull()?.takeIf { it > 0.0 } ?: error("Enter a valid canvas dimension.")
+                        val pixels = when (unit) {
+                            "in" -> value * resolution
+                            "cm" -> value * resolution / 2.54
+                            "mm" -> value * resolution / 25.4
+                            else -> value
+                        }
+                        require(pixels.isFinite() && pixels >= 1.0) { "Canvas dimension is invalid." }
+                        return pixels.toLong().coerceIn(1L, InkDocumentFormat.MAX_DIMENSION.toLong()).toInt()
                     }
-                    return pixels.toLong().coerceIn(1L, InkDocumentFormat.MAX_DIMENSION.toLong()).toInt()
-                }
-                val w = toPixels(width)
-                val h = toPixels(height)
-                require(w.toLong() * h.toLong() <= InkDocumentFormat.MAX_PIXELS) { "Canvas exceeds the current document safety limit." }
-                onCreate(name, w, h, resolution, unit)
+                    val w = toPixels(width)
+                    val h = toPixels(height)
+                    require(w.toLong() * h.toLong() <= InkDocumentFormat.MAX_PIXELS) { "Canvas exceeds the current memory safety limit." }
+                    onCreate(name, w, h, resolution, unit)
+                }.onFailure { dimensionError = it.message ?: "Could not create this canvas." }
             }) { Text("Create", color = Accent) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = TextMuted) } }
