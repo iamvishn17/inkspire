@@ -50,6 +50,12 @@ internal class TileBitmapStore(
     private fun tileWidth(x: Int) = min(tileSize, width - left(x))
     private fun tileHeight(y: Int) = min(tileSize, height - top(y))
 
+    private fun isTransparent(bitmap: Bitmap): Boolean {
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        return pixels.all { (it ushr 24) == 0 }
+    }
+
     fun allocatedTileCount(): Int = tiles.size
     fun allocatedPixelCount(): Long = tiles.values.sumOf { it.width.toLong() * it.height.toLong() }
 
@@ -91,9 +97,26 @@ internal class TileBitmapStore(
         edit.completed = true
         val after = LinkedHashMap<Long, Bitmap?>()
         edit.before.keys.forEach { k ->
+            val current = tiles[k]
+            if (current != null && isTransparent(current)) {
+                tiles.remove(k)
+                current.recycle()
+            }
             after[k] = tiles[k]?.copy(Bitmap.Config.ARGB_8888, false)
         }
-        return TileDelta(edit.before.toMap(), after.toMap())
+        val changedBefore = LinkedHashMap<Long, Bitmap?>()
+        val changedAfter = LinkedHashMap<Long, Bitmap?>()
+        edit.before.forEach { (k, beforeBitmap) ->
+            val afterBitmap = after[k]
+            val sameAbsence = beforeBitmap == null && afterBitmap == null
+            if (!sameAbsence) {
+                changedBefore[k] = beforeBitmap
+                changedAfter[k] = afterBitmap
+            } else {
+                beforeBitmap?.recycle()
+            }
+        }
+        return TileDelta(changedBefore, changedAfter)
     }
 
     fun applyDelta(delta: TileDelta, useAfter: Boolean) {
@@ -208,4 +231,8 @@ internal class TileBitmapStore(
             return store
         }
     }
+}
+
+internal fun TileDelta.release() {
+    (before.values + after.values).forEach { if (it != null && !it.isRecycled) it.recycle() }
 }
