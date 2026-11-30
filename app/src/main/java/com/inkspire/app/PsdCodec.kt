@@ -5,50 +5,94 @@ import java.io.DataOutputStream
 import java.io.OutputStream
 
 /**
- * Writes a standards-based, flattened RGB PSD composite.
+ * Writes a standards-based PSD containing one editable layer and a merged composite.
  *
- * The current drawing engine owns one bitmap, so this deliberately does not
- * fabricate layer records. Once the real layer model lands, this codec can be
- * extended to write the layer/mask section.
+ * The current drawing engine owns one bitmap, so the file contains one genuine
+ * editable PSD layer. A multi-layer PSD model will be added with the full layer engine.
  */
 internal object PsdCodec {
     fun writeFlattened(bitmap: Bitmap, output: OutputStream) {
         require(bitmap.width in 1..30000 && bitmap.height in 1..30000) {
             "PSD dimensions must be between 1 and 30,000 pixels."
         }
-        val out = DataOutputStream(output)
         val width = bitmap.width
         val height = bitmap.height
+        val count = width * height
+        val pixels = IntArray(count)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+
+        fun channelBytes(channel: Int): ByteArray = ByteArray(count) { index ->
+            val pixel = pixels[index]
+            when (channel) {
+                0 -> ((pixel ushr 24) and 0xff).toByte() // alpha
+                1 -> ((pixel ushr 16) and 0xff).toByte() // red
+                2 -> ((pixel ushr 8) and 0xff).toByte()  // green
+                else -> (pixel and 0xff).toByte()        // blue
+            }
+        }
+        val layerChannels = listOf(channelBytes(0), channelBytes(1), channelBytes(2), channelBytes(3))
+        val layerInfoBytes = java.io.ByteArrayOutputStream()
+        val layerInfo = DataOutputStream(layerInfoBytes)
+        layerInfo.writeShort(1) // one real editable layer in the current single-layer canvas engine
+        layerInfo.writeInt(0) // top
+        layerInfo.writeInt(0) // left
+        layerInfo.writeInt(height)
+        layerInfo.writeInt(width)
+        layerInfo.writeShort(4)
+        val channelIds = shortArrayOf(-1, 0, 1, 2)
+        for (i in channelIds.indices) {
+            layerInfo.writeShort(channelIds[i].toInt())
+            layerInfo.writeInt(2 + count)
+        }
+        layerInfo.writeBytes("8BIM")
+        layerInfo.writeBytes("norm")
+        layerInfo.writeByte(255) // opacity
+        layerInfo.writeByte(0)   // clipping
+        layerInfo.writeByte(0)   // flags
+        layerInfo.writeByte(0)   // filler
+        val layerName = "Artwork".toByteArray(Charsets.US_ASCII)
+        val extra = java.io.ByteArrayOutputStream()
+        val extraOut = DataOutputStream(extra)
+        extraOut.writeInt(0) // layer mask data
+        extraOut.writeInt(0) // blending ranges
+        extraOut.writeByte(layerName.size)
+        extraOut.write(layerName)
+        while (extra.size() % 4 != 0) extraOut.writeByte(0)
+        val extraBytes = extra.toByteArray()
+        layerInfo.writeInt(extraBytes.size)
+        layerInfo.write(extraBytes)
+        for (channel in layerChannels) {
+            layerInfo.writeShort(0) // raw channel compression
+            layerInfo.write(channel)
+        }
+        layerInfo.flush()
+        val layerInfoData = layerInfoBytes.toByteArray()
+
+        val layerAndMaskBytes = java.io.ByteArrayOutputStream()
+        val layerAndMask = DataOutputStream(layerAndMaskBytes)
+        layerAndMask.writeInt(layerInfoData.size)
+        layerAndMask.write(layerInfoData)
+        layerAndMask.writeInt(0) // global layer mask info
+        layerAndMask.flush()
+        val layerAndMaskData = layerAndMaskBytes.toByteArray()
+
+        val out = DataOutputStream(output)
         out.writeBytes("8BPS")
         out.writeShort(1)
         out.write(ByteArray(6))
-        out.writeShort(4) // RGB + transparency
+        out.writeShort(4)
         out.writeInt(height)
         out.writeInt(width)
         out.writeShort(8)
-        out.writeShort(3) // RGB
+        out.writeShort(3)
         out.writeInt(0) // color-mode data
         out.writeInt(0) // image resources
-        out.writeInt(0) // layer and mask information (no real layers in current engine)
-        out.writeShort(0) // raw composite image data
+        out.writeInt(layerAndMaskData.size)
+        out.write(layerAndMaskData)
 
-        val pixels = IntArray(width * height)
-        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-        val plane = ByteArray(width * height)
-        for (channel in 0..3) {
-            var i = 0
-            while (i < pixels.size) {
-                val p = pixels[i]
-                plane[i] = when (channel) {
-                    0 -> ((p ushr 16) and 0xff).toByte()
-                    1 -> ((p ushr 8) and 0xff).toByte()
-                    2 -> (p and 0xff).toByte()
-                    else -> ((p ushr 24) and 0xff).toByte()
-                }
-                i++
-            }
-            out.write(plane)
-        }
+        out.writeShort(0) // raw merged composite
+        val compositeChannels = listOf(channelBytes(1), channelBytes(2), channelBytes(3), channelBytes(0))
+        compositeChannels.forEach { out.write(it) }
         out.flush()
     }
 
