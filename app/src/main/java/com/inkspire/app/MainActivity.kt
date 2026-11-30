@@ -530,6 +530,7 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                             Spacer(Modifier.width(7.dp))
                             Text(layer.name, color = if (layer.selected) Accent else TextMain, fontSize = 11.sp,
                                 maxLines = 1, modifier = Modifier.weight(1f).clickable {
+                                    surface?.selectLayer(layer.id)
                                     renameLayerId = layer.id
                                     renameLayerText = layer.name
                                 })
