@@ -453,13 +453,43 @@ private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, c
                     modifier = Modifier.clickable { surface?.let { view ->
                         val snap = view.snapshot()
                         val target = currentSaveUri
-                        if (target != null) context.contentResolver.openOutputStream(target)?.use { PsdCodec.writeLayers(view.layerData(), snap, it) } else onSave(view.layerData(), snap)
+                        if (target != null) InkDocumentBridge.writeToUri(context, target, view.layerData(), snap, activeDocumentName, activeDpi, activeUnit) else onSave(view.layerData(), snap)
                         lastSavedBitmap = snap.copy(Bitmap.Config.ARGB_8888, false)
                         hasUnsavedChanges = false
                     } }.padding(7.dp))
                 Text("Home", color = TextMuted, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onBack).padding(7.dp))
             }
             Divider(color = Panel2, thickness = 1.dp)
+        }
+
+        if (pendingRecovery != null && surface != null) {
+            AlertDialog(
+                onDismissRequest = { },
+                containerColor = Panel,
+                title = { Text("Recover unsaved artwork?", color = TextMain) },
+                text = { Text("Inkspire found a recovery copy from an interrupted session.", color = TextMuted) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        runCatching {
+                            val recovered = autosaveStore.load(pendingRecovery!!)
+                            surface?.replaceNativeDocument(recovered)
+                            activeDpi = recovered.metadata.dpi
+                            activeUnit = recovered.metadata.unit
+                            activeDocumentName = recovered.metadata.name
+                            hasUnsavedChanges = true
+                            recovered.layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
+                        }
+                        autosaveStore.discard(pendingRecovery!!)
+                        pendingRecovery = null
+                    }) { Text("Recover", color = Accent) }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        autosaveStore.discard(pendingRecovery!!)
+                        pendingRecovery = null
+                    }) { Text("Discard", color = TextMuted) }
+                }
+            )
         }
 
         if (showClosePrompt) {
@@ -473,7 +503,7 @@ private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, c
                         surface?.let { view ->
                             val snap = view.snapshot()
                             val target = currentSaveUri
-                            if (target != null) context.contentResolver.openOutputStream(target)?.use { PsdCodec.writeLayers(view.layerData(), snap, it) } else onSave(view.layerData(), snap)
+                            if (target != null) InkDocumentBridge.writeToUri(context, target, view.layerData(), snap, activeDocumentName, activeDpi, activeUnit) else onSave(view.layerData(), snap)
                         }
                         showClosePrompt = false
                         hasUnsavedChanges = false
@@ -577,6 +607,18 @@ private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, c
                     view.onLayersChanged = { layerStates = it }
                     view.syncLayersUi()
                     view.setBrush(selectedColor, brushSize, selectedTool == "Eraser")
+                    val safeName = activeDocumentName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "Artwork" }
+                    val localDocument = File(context.filesDir, "$safeName.ink")
+                    if (localDocument.exists()) {
+                        runCatching {
+                            val loaded = localDocument.inputStream().buffered().use { InkDocumentBridge.read(it) }
+                            view.replaceNativeDocument(loaded)
+                            activeDpi = loaded.metadata.dpi
+                            activeUnit = loaded.metadata.unit
+                            loaded.layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
+                            hasUnsavedChanges = false
+                        }
+                    }
                     lastSavedBitmap = view.snapshot()
                 } },
                     modifier = Modifier.fillMaxSize(),
@@ -910,6 +952,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         layers.clear()
         clearHistory()
         layers.addAll(prepared)
+        document.layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
         selectedLayerId = layers.last().id
         zoom = 1f
         offsetX = 0f
