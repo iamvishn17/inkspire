@@ -1020,6 +1020,27 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         invalidate()
     }
 
+    fun replaceTiledDocument(document: InkDocumentFormat.TiledDocument) {
+        require(document.layers.isNotEmpty())
+        documentWidth = document.metadata.width
+        documentHeight = document.metadata.height
+        layers.forEach { it.tiles.release() }
+        layers.clear()
+        clearHistory()
+        document.layers.forEach { source ->
+            val id = source.id.toIntOrNull() ?: nextLayerId++
+            nextLayerId = maxOf(nextLayerId, id + 1)
+            layers.add(CanvasLayer(id, source.name, source.tiles, source.visible, source.opacity))
+        }
+        selectedLayerId = document.selectedLayerId?.toIntOrNull()
+            ?.takeIf { id -> layers.any { it.id == id } } ?: layers.last().id
+        zoom = 1f
+        offsetX = 0f
+        offsetY = 0f
+        publishLayers()
+        invalidate()
+    }
+
     fun replaceNativeDocument(document: InkDocumentFormat.Document) {
         require(document.layers.isNotEmpty())
         documentWidth = document.metadata.width
