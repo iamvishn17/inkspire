@@ -400,7 +400,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                                     surface?.replaceNativeDocument(document)
                                     activeDpi = document.metadata.dpi
                                     activeUnit = document.metadata.unit
-                                    document.layers.forEach { it.tiles.release() }
+                                    document.layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
                                 }
                                 uri != null && extension == "psd" -> {
                                     val layers = context.contentResolver.openInputStream(uri)!!.use { PsdCodec.readLayers(it) }
@@ -418,7 +418,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                                         surface?.replaceNativeDocument(document)
                                         activeDpi = document.metadata.dpi
                                         activeUnit = document.metadata.unit
-                                        document.layers.forEach { it.tiles.release() }
+                                        document.layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
                                     } else lastSavedBitmap?.let { surface?.replaceBitmap(it) }
                                 }
                             }
@@ -526,7 +526,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                             hasUnsavedChanges = true
                             autosaveHandler.removeCallbacks(autosaveTask)
                             autosaveHandler.postDelayed(autosaveTask, 1200L)
-                            recovered.layers.forEach { it.tiles.release() }
+                            recovered.layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
                         }
                         autosaveStore.discard(pendingRecovery!!)
                         pendingRecovery = null
@@ -664,7 +664,7 @@ private fun WorkspaceScreen(name: String, loadExisting: Boolean, canvasWidth: In
                             view.replaceNativeDocument(loaded)
                             activeDpi = loaded.metadata.dpi
                             activeUnit = loaded.metadata.unit
-                            loaded.layers.forEach { it.tiles.release() }
+                            loaded.layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
                             hasUnsavedChanges = false
                         }
                     }
@@ -1008,7 +1008,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         layers.clear()
         clearHistory()
         layers.addAll(prepared)
-        document.layers.forEach { it.tiles.release() }
+        document.layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
         selectedLayerId = layers.last().id
         zoom = 1f
         offsetX = 0f
