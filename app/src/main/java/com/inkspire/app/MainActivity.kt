@@ -822,6 +822,20 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         isAntiAlias = true
         isDither = true
     }
+    private val checkerboardPaint = Paint().apply {
+        val pattern = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        pattern.eraseColor(android.graphics.Color.rgb(238, 238, 238))
+        NativeCanvas(pattern).apply {
+            val dark = Paint().apply { color = android.graphics.Color.rgb(205, 205, 205) }
+            drawRect(0f, 0f, 32f, 32f, dark)
+            drawRect(32f, 32f, 64f, 64f, dark)
+        }
+        shader = android.graphics.BitmapShader(
+            pattern,
+            android.graphics.Shader.TileMode.REPEAT,
+            android.graphics.Shader.TileMode.REPEAT
+        )
+    }
     private val path = Path()
     private val layers = mutableListOf<CanvasLayer>()
     private val undoStack = ArrayDeque<CanvasHistory>()
@@ -932,15 +946,14 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     }
 
     private fun saveHistoryState() {
-        val copy = CanvasHistory(
-            layers.map { CanvasHistoryLayer(it.id, it.name, it.tiles.deepCopy(), it.visible, it.opacity, it.blendMode, it.locked) },
-            selectedLayerId
-        )
-        if (copy.memoryBytes <= maxHistoryBytes) {
+        val estimatedBytes = layers.sumOf { it.tiles.allocatedPixelCount() * 4L }
+        if (estimatedBytes <= maxHistoryBytes) {
+            val copy = CanvasHistory(
+                layers.map { CanvasHistoryLayer(it.id, it.name, it.tiles.deepCopy(), it.visible, it.opacity, it.blendMode, it.locked) },
+                selectedLayerId
+            )
             undoStack.addLast(copy)
             trimHistory(undoStack)
-        } else {
-            recycleHistory(copy)
         }
         redoStack.forEach { recycleHistory(it) }
         redoStack.clear()
@@ -973,11 +986,14 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         invalidate()
     }
 
-    private fun snapshotHistory(): CanvasHistory =
-        CanvasHistory(
+    private fun snapshotHistory(): CanvasHistory? {
+        val estimatedBytes = layers.sumOf { it.tiles.allocatedPixelCount() * 4L }
+        if (estimatedBytes > maxHistoryBytes) return null
+        return CanvasHistory(
             layers.map { CanvasHistoryLayer(it.id, it.name, it.tiles.deepCopy(), it.visible, it.opacity, it.blendMode, it.locked) },
             selectedLayerId
         )
+    }
 
     private fun pushStrokeHistory(layerId: Int, delta: TileDelta) {
         if (delta.before.isEmpty()) {
@@ -1007,11 +1023,10 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
             onContentChanged?.invoke()
             invalidate()
         } else {
-            val redoSnapshot = snapshotHistory()
-            if (redoSnapshot.memoryBytes <= maxHistoryBytes) {
+            snapshotHistory()?.let { redoSnapshot ->
                 redoStack.addLast(redoSnapshot)
                 trimHistory(redoStack)
-            } else recycleHistory(redoSnapshot)
+            }
             restoreHistory(history)
         }
     }
@@ -1028,11 +1043,10 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
             onContentChanged?.invoke()
             invalidate()
         } else {
-            val undoSnapshot = snapshotHistory()
-            if (undoSnapshot.memoryBytes <= maxHistoryBytes) {
+            snapshotHistory()?.let { undoSnapshot ->
                 undoStack.addLast(undoSnapshot)
                 trimHistory(undoStack)
-            } else recycleHistory(undoSnapshot)
+            }
             restoreHistory(history)
         }
     }
@@ -1336,22 +1350,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         target.scale(scale, scale)
         target.translate(-documentWidth / 2f, -documentHeight / 2f)
         if (documentBackground == "transparent") {
-            val cell = 32f
-            val light = Paint().apply { color = android.graphics.Color.rgb(238, 238, 238) }
-            val dark = Paint().apply { color = android.graphics.Color.rgb(205, 205, 205) }
-            var y = 0f
-            var row = 0
-            while (y < documentHeight) {
-                var x = 0f
-                var column = 0
-                while (x < documentWidth) {
-                    target.drawRect(x, y, minOf(x + cell, documentWidth.toFloat()), minOf(y + cell, documentHeight.toFloat()), if ((row + column) % 2 == 0) light else dark)
-                    x += cell
-                    column++
-                }
-                y += cell
-                row++
-            }
+            target.drawRect(0f, 0f, documentWidth.toFloat(), documentHeight.toFloat(), checkerboardPaint)
         } else {
             val backgroundColor = if (documentBackground == "white") android.graphics.Color.WHITE else android.graphics.Color.parseColor(documentBackground)
             val paper = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = backgroundColor }
