@@ -17,6 +17,7 @@ internal object PsdCodec {
         }
         val width = bitmap.width
         val height = bitmap.height
+        require(width.toLong() * height.toLong() <= 100_000_000L) { "PSD image is too large for this development build." }
         val count = width * height
         val pixels = IntArray(count)
         bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
