@@ -1,0 +1,150 @@
+package com.inkspire.app
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Sparse, in-memory tile storage for a single Inkspire layer.
+ *
+ * Empty tiles are not allocated. A layer's pixels are split into independent
+ * 512px bitmaps, allowing normal pen strokes and viewport rendering to touch
+ * only the tiles that are actually needed. Full-size bitmaps are produced
+ * only by explicit compatibility operations such as legacy export/filters.
+ */
+internal class TileBitmapStore(
+    val width: Int,
+    val height: Int,
+    private val tileSize: Int = InkDocumentFormat.TILE_SIZE
+) {
+    private val tiles = LinkedHashMap<Long, Bitmap>()
+
+    init {
+        require(width > 0 && height > 0)
+        require(tileSize == InkDocumentFormat.TILE_SIZE)
+        require(width <= InkDocumentFormat.MAX_DIMENSION && height <= InkDocumentFormat.MAX_DIMENSION)
+    }
+
+    private fun key(x: Int, y: Int): Long = (y.toLong() shl 32) or (x.toLong() and 0xffffffffL)
+    private fun tileX(key: Long): Int = (key and 0xffffffffL).toInt()
+    private fun tileY(key: Long): Int = (key ushr 32).toInt()
+    private fun left(x: Int) = x * tileSize
+    private fun top(y: Int) = y * tileSize
+    private fun tileWidth(x: Int) = min(tileSize, width - left(x))
+    private fun tileHeight(y: Int) = min(tileSize, height - top(y))
+
+    fun allocatedTileCount(): Int = tiles.size
+    fun allocatedPixelCount(): Long = tiles.values.sumOf { it.width.toLong() * it.height.toLong() }
+
+    private fun obtain(x: Int, y: Int, create: Boolean): Bitmap? {
+        val k = key(x, y)
+        tiles[k]?.let { return it }
+        if (!create) return null
+        val w = tileWidth(x)
+        val h = tileHeight(y)
+        if (w <= 0 || h <= 0) return null
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { tiles[k] = it }
+    }
+
+    /** Draws a document-coordinate path only into the tiles intersecting its stroked bounds. */
+    fun drawPath(path: Path, paint: Paint) {
+        val bounds = RectF()
+        path.computeBounds(bounds, true)
+        val padding = max(1f, paint.strokeWidth / 2f + 2f)
+        bounds.inset(-padding, -padding)
+        val minX = floor(bounds.left / tileSize).toInt().coerceAtLeast(0)
+        val minY = floor(bounds.top / tileSize).toInt().coerceAtLeast(0)
+        val maxX = floor(bounds.right.coerceAtMost(width - 1f) / tileSize).toInt()
+        val maxY = floor(bounds.bottom.coerceAtMost(height - 1f) / tileSize).toInt()
+        if (maxX < minX || maxY < minY) return
+
+        for (ty in minY..maxY) for (tx in minX..maxX) {
+            val tile = obtain(tx, ty, true) ?: continue
+            val canvas = Canvas(tile)
+            canvas.save()
+            canvas.clipRect(0f, 0f, tile.width.toFloat(), tile.height.toFloat())
+            canvas.translate(-left(tx).toFloat(), -top(ty).toFloat())
+            canvas.drawPath(path, paint)
+            canvas.restore()
+        }
+    }
+
+    /** Renders only allocated tiles intersecting the requested document-space viewport. */
+    fun drawTo(target: Canvas, visibleDocumentRect: RectF? = null, paint: Paint? = null) {
+        val viewport = visibleDocumentRect ?: RectF(0f, 0f, width.toFloat(), height.toFloat())
+        val minX = floor(viewport.left.coerceAtLeast(0f) / tileSize).toInt().coerceAtLeast(0)
+        val minY = floor(viewport.top.coerceAtLeast(0f) / tileSize).toInt().coerceAtLeast(0)
+        val maxX = floor(viewport.right.coerceAtMost(width.toFloat() - 1f) / tileSize).toInt()
+        val maxY = floor(viewport.bottom.coerceAtMost(height.toFloat() - 1f) / tileSize).toInt()
+        if (maxX < minX || maxY < minY) return
+        for (ty in minY..maxY) for (tx in minX..maxX) {
+            val tile = tiles[key(tx, ty)] ?: continue
+            target.drawBitmap(tile, left(tx).toFloat(), top(ty).toFloat(), paint)
+        }
+    }
+
+    fun clear() {
+        tiles.values.forEach { if (!it.isRecycled) it.eraseColor(android.graphics.Color.TRANSPARENT) }
+    }
+
+    fun fill(color: Int) {
+        val columns = ceil(width / tileSize.toDouble()).toInt()
+        val rows = ceil(height / tileSize.toDouble()).toInt()
+        for (y in 0 until rows) for (x in 0 until columns) {
+            obtain(x, y, true)?.eraseColor(color)
+        }
+    }
+
+    fun deepCopy(): TileBitmapStore {
+        val copy = TileBitmapStore(width, height, tileSize)
+        tiles.forEach { (k, bitmap) -> copy.tiles[k] = bitmap.copy(Bitmap.Config.ARGB_8888, false) }
+        return copy
+    }
+
+    fun replaceWith(other: TileBitmapStore) {
+        require(width == other.width && height == other.height)
+        tiles.values.forEach { if (!it.isRecycled) it.recycle() }
+        tiles.clear()
+        other.tiles.forEach { (k, bitmap) -> tiles[k] = bitmap.copy(Bitmap.Config.ARGB_8888, false) }
+    }
+
+    /** Materializes a full-size bitmap for compatibility APIs only. */
+    fun toBitmap(): Bitmap {
+        val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        drawTo(Canvas(result))
+        return result
+    }
+
+    fun release() {
+        tiles.values.forEach { if (!it.isRecycled) it.recycle() }
+        tiles.clear()
+    }
+
+    companion object {
+        fun fromBitmap(source: Bitmap, tileSize: Int = InkDocumentFormat.TILE_SIZE): TileBitmapStore {
+            val store = TileBitmapStore(source.width, source.height, tileSize)
+            val columns = ceil(source.width / tileSize.toDouble()).toInt()
+            val rows = ceil(source.height / tileSize.toDouble()).toInt()
+            val pixels = IntArray(tileSize * tileSize)
+            for (ty in 0 until rows) for (tx in 0 until columns) {
+                val x = tx * tileSize
+                val y = ty * tileSize
+                val w = min(tileSize, source.width - x)
+                val h = min(tileSize, source.height - y)
+                val tilePixels = IntArray(w * h)
+                source.getPixels(tilePixels, 0, w, x, y, w, h)
+                if (tilePixels.none { (it ushr 24) != 0 }) continue
+                val tile = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                tile.setPixels(tilePixels, 0, w, 0, 0, w, h)
+                store.tiles[store.key(tx, ty)] = tile
+            }
+            return store
+        }
+    }
+}
