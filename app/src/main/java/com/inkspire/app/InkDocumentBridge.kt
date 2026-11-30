@@ -8,6 +8,22 @@ import java.io.OutputStream
 
 /** Adapts the current canvas layer model to the native .ink document container. */
 internal object InkDocumentBridge {
+    fun writeAtomically(document: InkDocumentFormat.TiledDocument, target: java.io.File) {
+        InkDocumentFormat.writeAtomically(document, target)
+    }
+
+    fun writeTiledToUri(context: Context, uri: Uri, document: InkDocumentFormat.TiledDocument) {
+        val temporary = java.io.File.createTempFile("inkspire-save-", ".ink", context.cacheDir)
+        try {
+            InkDocumentFormat.writeAtomically(document, temporary)
+            context.contentResolver.openOutputStream(uri, "w")?.use { output ->
+                temporary.inputStream().buffered().use { it.copyTo(output) }
+            } ?: error("Could not open the selected document destination.")
+        } finally {
+            temporary.delete()
+        }
+    }
+
     fun write(layers: List<PsdLayer>, composite: Bitmap, name: String, output: OutputStream, dpi: Int = 300, unit: String = "px") {
         val metadata = InkDocumentFormat.Metadata(
             name = name.substringBeforeLast('.', name).ifBlank { "Untitled" },
