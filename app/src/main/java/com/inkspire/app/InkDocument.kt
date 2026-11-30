@@ -65,7 +65,7 @@ internal object InkDocumentFormat {
         require(metadata.width in 1..MAX_DIMENSION && metadata.height in 1..MAX_DIMENSION) {
             "Canvas dimensions must be between 1 and $MAX_DIMENSION pixels."
         }
-        require(metadata.width.toLong() * metadata.height.toLong() <= MAX_PIXELS) {
+        require(metadata.width.toLong() * metadata.height.toLong() * layers.size.toLong() <= MAX_PIXELS) {
             "This canvas exceeds Inkspire's current safety limit of $MAX_PIXELS pixels."
         }
         require(metadata.dpi in 1..9600) { "DPI must be between 1 and 9600." }
@@ -152,7 +152,7 @@ internal object InkDocumentFormat {
         val layerJson = root.getJSONArray("layers")
         require(layerJson.length() in 1..2000)
         require(metadata.width in 1..MAX_DIMENSION && metadata.height in 1..MAX_DIMENSION)
-        require(metadata.width.toLong() * metadata.height.toLong() <= MAX_PIXELS)
+        require(metadata.width.toLong() * metadata.height.toLong() * layers.size.toLong() <= MAX_PIXELS)
         require(metadata.tileSize == TILE_SIZE)
         val layers = ArrayList<Layer>(layerJson.length())
         try {
