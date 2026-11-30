@@ -1173,47 +1173,30 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         saveHistoryState()
         val oldWidth = documentWidth
         val oldHeight = documentHeight
-        val matrix = android.graphics.Matrix().apply {
-            setValues(floatArrayOf(
-                0f, -1f, oldHeight.toFloat(),
-                1f, 0f, 0f,
-                0f, 0f, 1f
-            ))
-        }
         layers.forEach { layer ->
-            val rotated = Bitmap.createBitmap(oldHeight, oldWidth, Bitmap.Config.ARGB_8888)
-            val sourceBitmap = layer.tiles.toBitmap()
-            NativeCanvas(rotated).drawBitmap(sourceBitmap, matrix, bitmapPaint)
-            sourceBitmap.recycle()
+            val transformed = layer.tiles.transformed(TileTransform.ROTATE_CW)
             layer.tiles.release()
-            layer.tiles = TileBitmapStore.fromBitmap(rotated)
-            rotated.recycle()
+            layer.tiles = transformed
         }
         documentWidth = oldHeight
         documentHeight = oldWidth
+        publishLayers()
         onContentChanged?.invoke()
         invalidate()
     }
 
-    fun flipCanvasHorizontal() {
-        transformCanvas(android.graphics.Matrix().apply { setScale(-1f, 1f, documentWidth / 2f, documentHeight / 2f) })
-    }
+    fun flipCanvasHorizontal() = transformCanvas(TileTransform.FLIP_HORIZONTAL)
 
-    fun flipCanvasVertical() {
-        transformCanvas(android.graphics.Matrix().apply { setScale(1f, -1f, documentWidth / 2f, documentHeight / 2f) })
-    }
+    fun flipCanvasVertical() = transformCanvas(TileTransform.FLIP_VERTICAL)
 
-    private fun transformCanvas(matrix: android.graphics.Matrix) {
+    private fun transformCanvas(operation: TileTransform) {
         saveHistoryState()
         layers.forEach { layer ->
-            val transformed = Bitmap.createBitmap(documentWidth, documentHeight, Bitmap.Config.ARGB_8888)
-            val sourceBitmap = layer.tiles.toBitmap()
-            NativeCanvas(transformed).drawBitmap(sourceBitmap, matrix, bitmapPaint)
-            sourceBitmap.recycle()
+            val transformed = layer.tiles.transformed(operation)
             layer.tiles.release()
-            layer.tiles = TileBitmapStore.fromBitmap(transformed)
-            transformed.recycle()
+            layer.tiles = transformed
         }
+        publishLayers()
         onContentChanged?.invoke()
         invalidate()
     }
