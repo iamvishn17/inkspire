@@ -8,13 +8,13 @@ import java.io.OutputStream
 
 /** Adapts the current canvas layer model to the native .ink document container. */
 internal object InkDocumentBridge {
-    fun write(layers: List<PsdLayer>, composite: Bitmap, name: String, output: OutputStream) {
+    fun write(layers: List<PsdLayer>, composite: Bitmap, name: String, output: OutputStream, dpi: Int = 300, unit: String = "px") {
         val metadata = InkDocumentFormat.Metadata(
             name = name.substringBeforeLast('.', name).ifBlank { "Untitled" },
             width = composite.width,
             height = composite.height,
-            dpi = 300,
-            unit = "px"
+            dpi = dpi.coerceIn(1, 9600),
+            unit = unit
         )
         val nativeLayers = layers.mapIndexed { index, layer ->
             InkDocumentFormat.Layer(
@@ -31,7 +31,7 @@ internal object InkDocumentBridge {
     fun writeToUri(context: Context, uri: Uri, layers: List<PsdLayer>, composite: Bitmap, name: String) {
         val extension = uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase()
         context.contentResolver.openOutputStream(uri)?.use { output ->
-            if (extension == "ink") write(layers, composite, name, output)
+            if (extension == "ink") write(layers, composite, name, output, dpi, unit)
             else PsdCodec.writeLayers(layers, composite, output)
         } ?: error("Could not open the selected document destination.")
     }
