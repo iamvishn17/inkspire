@@ -92,8 +92,8 @@ private fun InkspireApp() {
                     onNewDocument = { screen = "home"; showCreate = true },
                     onSave = { layers, bitmap ->
                         val safe = projectName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "Artwork" }
-                        val file = File(context.filesDir, "$safe.psd")
-                        FileOutputStream(file).use { PsdCodec.writeLayers(layers, bitmap, it) }
+                        val file = File(context.filesDir, "$safe.ink")
+                        file.outputStream().buffered().use { InkDocumentBridge.write(layers, bitmap, projectName, it) }
                         recent = (listOf(projectName) + recent.filterNot { it == projectName }).take(12)
                         prefs.edit().putStringSet("recent_projects", recent.toSet()).apply()
                     }
@@ -261,7 +261,7 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                         runCatching {
                             val display = uri.lastPathSegment?.substringAfterLast('/') ?: "Untitled"
                             val isPsd = display.substringAfterLast('.', "").equals("psd", true)
-                            val importedLayers = if (isPsd) runCatching {
+                            val importedLayers = if (nativeDocument != null) InkDocumentBridge.toPsdLayers(nativeDocument) else if (isPsd) runCatching {
                                 context.contentResolver.openInputStream(uri)?.use { PsdCodec.readLayers(it) }
                             }.getOrNull() else null
                             if (!importedLayers.isNullOrEmpty()) {
@@ -288,7 +288,7 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                         surface?.let { view ->
                             val snap = view.snapshot()
                             val target = currentSaveUri
-                            if (target != null) context.contentResolver.openOutputStream(target)?.use { PsdCodec.writeLayers(view.layerData(), snap, it) }
+                            if (target != null) InkDocumentBridge.writeToUri(context, target, view.layerData(), snap, activeDocumentName)
                             else onSave(view.layerData(), snap)
                             lastSavedBitmap = snap.copy(Bitmap.Config.ARGB_8888, false)
                             hasUnsavedChanges = false
@@ -296,7 +296,7 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                     },
                     onSaveAs = { uri ->
                         surface?.snapshot()?.let { snap ->
-                            context.contentResolver.openOutputStream(uri)?.use { PsdCodec.writeLayers(surface?.layerData() ?: emptyList(), snap, it) }
+                            InkDocumentBridge.writeToUri(context, uri, surface?.layerData() ?: emptyList(), snap, activeDocumentName)
                             lastSavedBitmap = snap.copy(Bitmap.Config.ARGB_8888, false)
                             currentSaveUri = uri
                             hasUnsavedChanges = false
@@ -304,7 +304,7 @@ private fun WorkspaceScreen(name: String, onBack: () -> Unit, onNewDocument: () 
                         }
                     },
                     onSaveDuplicate = { uri ->
-                        surface?.let { view -> view.snapshot().let { snap -> context.contentResolver.openOutputStream(uri)?.use { PsdCodec.writeLayers(view.layerData(), snap, it) } } }
+                        surface?.let { view -> view.snapshot().let { snap -> InkDocumentBridge.writeToUri(context, uri, view.layerData(), snap, activeDocumentName) } }
                     },
                     onRevert = { lastSavedBitmap?.let { surface?.replaceBitmap(it); hasUnsavedChanges = false } },
                     onExport = { uri, mime ->
