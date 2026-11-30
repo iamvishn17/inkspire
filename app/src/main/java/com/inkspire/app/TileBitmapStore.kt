@@ -353,6 +353,36 @@ internal class TileBitmapStore(
     companion object {
         private const val MAX_EDIT_UNDO_BYTES = 32L * 1024L * 1024L
 
+        fun fromBitmapFitted(source: Bitmap, targetWidth: Int, targetHeight: Int, tileSize: Int = InkDocumentFormat.TILE_SIZE): TileBitmapStore {
+            require(targetWidth > 0 && targetHeight > 0)
+            require(targetWidth.toLong() * targetHeight.toLong() <= InkDocumentFormat.MAX_PIXELS)
+            val store = TileBitmapStore(targetWidth, targetHeight, tileSize)
+            val scale = min(targetWidth.toFloat() / source.width, targetHeight.toFloat() / source.height)
+            val drawWidth = source.width * scale
+            val drawHeight = source.height * scale
+            val destination = RectF(
+                (targetWidth - drawWidth) / 2f,
+                (targetHeight - drawHeight) / 2f,
+                (targetWidth + drawWidth) / 2f,
+                (targetHeight + drawHeight) / 2f
+            )
+            val minX = floor(destination.left / tileSize).toInt().coerceAtLeast(0)
+            val minY = floor(destination.top / tileSize).toInt().coerceAtLeast(0)
+            val maxX = floor((destination.right - 0.001f) / tileSize).toInt().coerceAtMost(ceil(targetWidth / tileSize.toDouble()).toInt() - 1)
+            val maxY = floor((destination.bottom - 0.001f) / tileSize).toInt().coerceAtMost(ceil(targetHeight / tileSize.toDouble()).toInt() - 1)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+            for (ty in minY..maxY) for (tx in minX..maxX) {
+                val tileWidth = min(tileSize, targetWidth - tx * tileSize)
+                val tileHeight = min(tileSize, targetHeight - ty * tileSize)
+                val tile = Bitmap.createBitmap(tileWidth, tileHeight, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(tile)
+                canvas.translate(-(tx * tileSize).toFloat(), -(ty * tileSize).toFloat())
+                canvas.drawBitmap(source, null, destination, paint)
+                store.putTile(tx, ty, tile)
+            }
+            return store
+        }
+
         fun fromBitmap(source: Bitmap, tileSize: Int = InkDocumentFormat.TILE_SIZE): TileBitmapStore {
             val store = TileBitmapStore(source.width, source.height, tileSize)
             val columns = ceil(source.width / tileSize.toDouble()).toInt()
