@@ -90,7 +90,7 @@ internal class TileBitmapStore(
     }
 
     fun clear() {
-        tiles.values.forEach { if (!it.isRecycled) it.eraseColor(android.graphics.Color.TRANSPARENT) }
+        release()
     }
 
     fun fill(color: Int) {
@@ -131,7 +131,6 @@ internal class TileBitmapStore(
             val store = TileBitmapStore(source.width, source.height, tileSize)
             val columns = ceil(source.width / tileSize.toDouble()).toInt()
             val rows = ceil(source.height / tileSize.toDouble()).toInt()
-            val pixels = IntArray(tileSize * tileSize)
             for (ty in 0 until rows) for (tx in 0 until columns) {
                 val x = tx * tileSize
                 val y = ty * tileSize
