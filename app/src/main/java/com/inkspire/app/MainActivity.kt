@@ -1015,6 +1015,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
             trimHistory(undoStack)
         } else {
             recycleHistory(history)
+            clearHistory()
         }
     }
 
@@ -1339,7 +1340,10 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
             if (history.memoryBytes <= maxHistoryBytes) {
                 undoStack.addLast(history)
                 trimHistory(undoStack)
-            } else recycleHistory(history)
+            } else {
+                recycleHistory(history)
+                clearHistory()
+            }
         }
         onContentChanged?.invoke()
         invalidate()
