@@ -192,7 +192,7 @@ internal object InkDocumentFormat {
             layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
             throw failure
         }
-        return Document(metadata, layers, root.optString("selectedLayerId").ifBlank { null })
+        return Document(metadata, layers, root.optString("selectedLayerId").takeIf { it.isNotBlank() })
     }
 
     fun writeAtomically(document: Document, target: java.io.File) {
@@ -203,8 +203,8 @@ internal object InkDocumentFormat {
             temporary.outputStream().buffered().use { write(document, it) }
             // Re-open and validate the completed archive before replacing the previous save.
             temporary.inputStream().buffered().use { read(it).layers.forEach { layer -> layer.bitmap.recycle() } }
-            if (target.exists() && !target.delete()) error("Could not replace the previous document.")
-            if (!temporary.renameTo(target)) error("Could not finalise the document save.")
+            // Same-directory rename is atomic on Android's filesystem.
+            android.system.Os.rename(temporary.absolutePath, target.absolutePath)
         } finally {
             if (temporary.exists()) temporary.delete()
         }
