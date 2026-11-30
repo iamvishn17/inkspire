@@ -30,10 +30,32 @@ internal object InkDocumentBridge {
 
     fun writeToUri(context: Context, uri: Uri, layers: List<PsdLayer>, composite: Bitmap, name: String, dpi: Int = 300, unit: String = "px") {
         val extension = uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase()
-        context.contentResolver.openOutputStream(uri)?.use { output ->
-            if (extension == "ink") write(layers, composite, name, output, dpi, unit)
-            else PsdCodec.writeLayers(layers, composite, output)
-        } ?: error("Could not open the selected document destination.")
+        if (extension == "ink") {
+            val temporary = java.io.File.createTempFile("inkspire-save-", ".ink", context.cacheDir)
+            try {
+                InkDocumentFormat.writeAtomically(
+                    InkDocumentFormat.Document(
+                        InkDocumentFormat.Metadata(
+                            name = name.substringBeforeLast('.', name).ifBlank { "Untitled" },
+                            width = composite.width,
+                            height = composite.height,
+                            dpi = dpi.coerceIn(1, 9600),
+                            unit = unit
+                        ),
+                        layers.mapIndexed { index, layer ->
+                            InkDocumentFormat.Layer("layer-${index + 1}", layer.name, layer.visible, layer.opacity, bitmap = layer.bitmap)
+                        }
+                    ),
+                    temporary
+                )
+                context.contentResolver.openOutputStream(uri, "w")?.use { output ->
+                    temporary.inputStream().buffered().use { it.copyTo(output) }
+                } ?: error("Could not open the selected document destination.")
+            } finally { temporary.delete() }
+        } else {
+            context.contentResolver.openOutputStream(uri, "w")?.use { PsdCodec.writeLayers(layers, composite, it) }
+                ?: error("Could not open the selected document destination.")
+        }
     }
 
     fun read(input: java.io.InputStream): InkDocumentFormat.Document = InkDocumentFormat.read(input)
