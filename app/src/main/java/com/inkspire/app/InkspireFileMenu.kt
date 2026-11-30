@@ -80,7 +80,7 @@ internal fun InkspireFileMenu(
         if (uri != null) { val mode = importMode; importMode = null; if (mode == null) pendingImport = uri else onImport(uri, mode) }
     }
     var createPurpose by remember { mutableStateOf("") }
-    val createLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.adobe.photoshop")) { uri ->
+    val createLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.inkspire.document")) { uri ->
         if (uri != null) {
             when (createPurpose) {
                 "save" -> onSaveAs(uri)
@@ -164,12 +164,12 @@ internal fun InkspireFileMenu(
             FileMenuItem("Save As…") {
                 expanded = false
                 createPurpose = "save"
-                createLauncher.launch(fileBaseName(documentName) + ".psd")
+                createLauncher.launch(fileBaseName(documentName) + ".ink")
             }
             FileMenuItem("Save Duplicate") {
                 expanded = false
                 createPurpose = "duplicate"
-                createLauncher.launch(fileBaseName(documentName) + " copy.psd")
+                createLauncher.launch(fileBaseName(documentName) + " copy.ink")
             }
             FileMenuItem("Revert") { expanded = false; onRevert() }
             HorizontalDivider(color = Color(0xFF45484E))
