@@ -210,15 +210,36 @@ private fun NewDocumentDialog(onDismiss: () -> Unit, onCreate: (String, Int, Int
                     Column(Modifier.weight(1f)) { Text("Width ($unit)", color = TextMuted, fontSize = 11.sp); DarkField(width, { width = it }, "3000") }
                     Column(Modifier.weight(1f)) { Text("Height ($unit)", color = TextMuted, fontSize = 11.sp); DarkField(height, { height = it }, "3000") }
                 }
-                Box {\n                    Text("Units: $unit  ▾", color = Accent, modifier = Modifier.clickable { unitMenu = true }.padding(vertical = 4.dp))\n                    DropdownMenu(expanded = unitMenu, onDismissRequest = { unitMenu = false }) {\n                        listOf("px", "in", "cm", "mm").forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { unit = option; unitMenu = false }) }\n                    }\n                }\n                Text("Resolution (DPI)", color = TextMuted, fontSize = 11.sp)
+                Box {
+                    Text("Units: $unit  ▾", color = Accent, modifier = Modifier.clickable { unitMenu = true }.padding(vertical = 4.dp))
+                    DropdownMenu(expanded = unitMenu, onDismissRequest = { unitMenu = false }) {
+                        listOf("px", "in", "cm", "mm").forEach { option ->
+                            DropdownMenuItem(text = { Text(option) }, onClick = { unit = option; unitMenu = false })
+                        }
+                    }
+                }
+                Text("Resolution (DPI)", color = TextMuted, fontSize = 11.sp)
                 DarkField(dpi, { dpi = it }, "300")
                 Text("Canvas: transparent • Default format: .ink", color = TextMuted, fontSize = 10.sp)
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                onCreate(name, width.toIntOrNull()?.coerceIn(64, 8192) ?: 3000,
-                    height.toIntOrNull()?.coerceIn(64, 8192) ?: 3000, dpi.toIntOrNull()?.coerceIn(72, 1200) ?: 300)
+                val resolution = dpi.toIntOrNull()?.coerceIn(1, 9600) ?: 300
+                fun toPixels(raw: String): Int {
+                    val value = raw.toDoubleOrNull()?.coerceAtLeast(1.0) ?: 3000.0
+                    val pixels = when (unit) {
+                        "in" -> value * resolution
+                        "cm" -> value * resolution / 2.54
+                        "mm" -> value * resolution / 25.4
+                        else -> value
+                    }
+                    return pixels.toLong().coerceIn(1L, InkDocumentFormat.MAX_DIMENSION.toLong()).toInt()
+                }
+                val w = toPixels(width)
+                val h = toPixels(height)
+                require(w.toLong() * h.toLong() <= InkDocumentFormat.MAX_PIXELS) { "Canvas exceeds the current document safety limit." }
+                onCreate(name, w, h, resolution, unit)
             }) { Text("Create", color = Accent) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = TextMuted) } }
@@ -863,7 +884,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     fun replaceLayers(sourceLayers: List<PsdLayer>) {
         if (sourceLayers.isEmpty()) return
         val prepared = sourceLayers.map { source ->
-            val fitted = Bitmap.createBitmap(2048, 2048, Bitmap.Config.ARGB_8888)
+            val fitted = Bitmap.createBitmap(documentWidth, documentHeight, Bitmap.Config.ARGB_8888)
             val scale = minOf(2048f / source.bitmap.width, 2048f / source.bitmap.height)
             val w = source.bitmap.width * scale
             val h = source.bitmap.height * scale
@@ -883,7 +904,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     }
 
     fun replaceBitmap(source: Bitmap) {
-        val fitted = Bitmap.createBitmap(2048, 2048, Bitmap.Config.ARGB_8888)
+        val fitted = Bitmap.createBitmap(documentWidth, documentHeight, Bitmap.Config.ARGB_8888)
         val target = NativeCanvas(fitted)
         val scale = minOf(documentWidth.toFloat() / source.width, documentHeight.toFloat() / source.height)
         val w = source.width * scale
@@ -901,7 +922,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     }
 
     fun mergeBitmap(source: Bitmap) {
-        val fitted = Bitmap.createBitmap(2048, 2048, Bitmap.Config.ARGB_8888)
+        val fitted = Bitmap.createBitmap(documentWidth, documentHeight, Bitmap.Config.ARGB_8888)
         val target = NativeCanvas(fitted)
         val scale = minOf(2048f / source.width, 2048f / source.height)
         val w = source.width * scale
