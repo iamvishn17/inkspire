@@ -261,6 +261,8 @@ private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, c
     var openMenu by remember { mutableStateOf("") }
     var showColorPalette by remember { mutableStateOf(false) }
     var activeDocumentName by remember(name) { mutableStateOf(name) }
+    var activeDpi by remember { mutableIntStateOf(canvasDpi) }
+    var activeUnit by remember { mutableStateOf(canvasUnit) }
     var lastSavedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var currentSaveUri by remember { mutableStateOf<android.net.Uri?>(null) }
     var hasUnsavedChanges by remember { mutableStateOf(false) }
@@ -303,9 +305,7 @@ private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, c
                                 context.contentResolver.openInputStream(uri)?.use { PsdCodec.readLayers(it) }
                             }.getOrNull() else null
                             if (!importedLayers.isNullOrEmpty()) {
-                                if (nativeDocument != null) surface?.replaceNativeDocument(nativeDocument) else surface?.replaceLayers(importedLayers)
-                                projectWidth = nativeDocument?.metadata?.width ?: importedLayers.first().bitmap.width
-                                projectHeight = nativeDocument?.metadata?.height ?: importedLayers.first().bitmap.height
+                                if (nativeDocument != null) { surface?.replaceNativeDocument(nativeDocument); activeDpi = nativeDocument.metadata.dpi; activeUnit = nativeDocument.metadata.unit } else { surface?.replaceLayers(importedLayers); activeDpi = 300; activeUnit = "px" }
                                 activeDocumentName = display
                                 currentSaveUri = uri
                                 lastSavedBitmap = surface?.snapshot()
@@ -328,7 +328,7 @@ private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, c
                         surface?.let { view ->
                             val snap = view.snapshot()
                             val target = currentSaveUri
-                            if (target != null) InkDocumentBridge.writeToUri(context, target, view.layerData(), snap, activeDocumentName, canvasDpi, canvasUnit)
+                            if (target != null) InkDocumentBridge.writeToUri(context, target, view.layerData(), snap, activeDocumentName, activeDpi, activeUnit)
                             else onSave(view.layerData(), snap)
                             lastSavedBitmap = snap.copy(Bitmap.Config.ARGB_8888, false)
                             hasUnsavedChanges = false
@@ -336,7 +336,7 @@ private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, c
                     },
                     onSaveAs = { uri ->
                         surface?.snapshot()?.let { snap ->
-                            InkDocumentBridge.writeToUri(context, uri, surface?.layerData() ?: emptyList(), snap, activeDocumentName, canvasDpi, canvasUnit)
+                            InkDocumentBridge.writeToUri(context, uri, surface?.layerData() ?: emptyList(), snap, activeDocumentName, activeDpi, activeUnit)
                             lastSavedBitmap = snap.copy(Bitmap.Config.ARGB_8888, false)
                             currentSaveUri = uri
                             hasUnsavedChanges = false
@@ -344,7 +344,7 @@ private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, c
                         }
                     },
                     onSaveDuplicate = { uri ->
-                        surface?.let { view -> view.snapshot().let { snap -> InkDocumentBridge.writeToUri(context, uri, view.layerData(), snap, activeDocumentName, canvasDpi, canvasUnit) } }
+                        surface?.let { view -> view.snapshot().let { snap -> InkDocumentBridge.writeToUri(context, uri, view.layerData(), snap, activeDocumentName, activeDpi, activeUnit) } }
                     },
                     onRevert = { lastSavedBitmap?.let { surface?.replaceBitmap(it); hasUnsavedChanges = false } },
                     onExport = { uri, mime ->
