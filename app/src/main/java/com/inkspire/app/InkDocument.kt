@@ -136,6 +136,15 @@ internal object InkDocumentFormat {
         document.layers.forEach { layer ->
             if (layer.visible && layer.opacity > 0f) {
                 thumbPaint.alpha = (layer.opacity * 255f).toInt().coerceIn(0, 255)
+                thumbPaint.xfermode = when (layer.blendMode) {
+                    "multiply" -> android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.MULTIPLY)
+                    "screen" -> android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SCREEN)
+                    "overlay" -> android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.OVERLAY)
+                    "darken" -> android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DARKEN)
+                    "lighten" -> android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.LIGHTEN)
+                    "add" -> android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.ADD)
+                    else -> null
+                }
                 layer.tiles.drawTo(thumbCanvas, paint = thumbPaint)
             }
         }
