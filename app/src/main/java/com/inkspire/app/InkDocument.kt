@@ -60,6 +60,22 @@ internal object InkDocumentFormat {
 
     data class Document(val metadata: Metadata, val layers: List<Layer>, val selectedLayerId: String? = null)
 
+    data class TiledLayer(
+        val id: String,
+        val name: String,
+        val visible: Boolean,
+        val opacity: Float,
+        val blendMode: String = "normal",
+        val locked: Boolean = false,
+        val tiles: TileBitmapStore
+    )
+
+    data class TiledDocument(
+        val metadata: Metadata,
+        val layers: List<TiledLayer>,
+        val selectedLayerId: String? = null
+    )
+
     fun validate(metadata: Metadata, layers: List<Layer>) {
         require(metadata.name.isNotBlank()) { "Document name cannot be empty." }
         require(metadata.width in 1..MAX_DIMENSION && metadata.height in 1..MAX_DIMENSION) {
@@ -79,6 +95,111 @@ internal object InkDocumentFormat {
                 "Every layer bitmap must match the document dimensions."
             }
         }
+    }
+
+    /**
+     * Writes the live tile stores directly. No full-canvas layer bitmap or
+     * temporary full-resolution composite is created during native saving.
+     */
+    fun writeTiled(document: TiledDocument, output: OutputStream) {
+        val metadata = document.metadata
+        require(metadata.name.isNotBlank())
+        require(metadata.width in 1..MAX_DIMENSION && metadata.height in 1..MAX_DIMENSION)
+        require(metadata.dpi in 1..9600 && metadata.unit in setOf("px", "in", "cm", "mm"))
+        require(document.layers.isNotEmpty() && document.layers.size <= 2000)
+        require(metadata.width.toLong() * metadata.height.toLong() * document.layers.size.toLong() <= MAX_PIXELS)
+        document.layers.forEach {
+            require(it.name.isNotBlank() && it.name.length <= 256)
+            require(it.opacity.isFinite() && it.opacity in 0f..1f)
+            require(it.tiles.width == metadata.width && it.tiles.height == metadata.height)
+        }
+
+        val zip = ZipOutputStream(output)
+        zip.setLevel(6)
+        putBytes(zip, "manifest.json", tiledManifest(document).toByteArray(Charsets.UTF_8))
+
+        val scale = min(256f / metadata.width, 256f / metadata.height)
+        val thumbWidth = (metadata.width * scale).toInt().coerceAtLeast(1)
+        val thumbHeight = (metadata.height * scale).toInt().coerceAtLeast(1)
+        val thumbnail = Bitmap.createBitmap(thumbWidth, thumbHeight, Bitmap.Config.ARGB_8888)
+        val thumbCanvas = Canvas(thumbnail)
+        thumbCanvas.scale(scale, scale)
+        val thumbPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+        document.layers.forEach { layer ->
+            if (layer.visible && layer.opacity > 0f) {
+                thumbPaint.alpha = (layer.opacity * 255f).toInt().coerceIn(0, 255)
+                layer.tiles.drawTo(thumbCanvas, paint = thumbPaint)
+            }
+        }
+        val thumbnailBytes = ByteArrayOutputStream()
+        check(thumbnail.compress(Bitmap.CompressFormat.PNG, 100, thumbnailBytes)) { "Could not encode document thumbnail." }
+        putBytes(zip, "thumbnail.png", thumbnailBytes.toByteArray())
+        thumbnail.recycle()
+
+        document.layers.forEachIndexed { layerIndex, layer ->
+            layer.tiles.forEachAllocatedTile { tileX, tileY, tile ->
+                if (!isTransparent(tile)) {
+                    val bytes = ByteArrayOutputStream()
+                    check(tile.compress(Bitmap.CompressFormat.PNG, 100, bytes)) { "Could not encode canvas tile." }
+                    putBytes(zip, "layers/$layerIndex/tiles/${tileX}_${tileY}.png", bytes.toByteArray())
+                }
+            }
+        }
+        zip.finish()
+        zip.flush()
+    }
+
+    fun writeAtomically(document: TiledDocument, target: java.io.File) {
+        val parent = target.absoluteFile.parentFile ?: error("Document has no parent directory.")
+        check(parent.exists() || parent.mkdirs()) { "Could not create document directory." }
+        val temporary = java.io.File(parent, target.name + ".saving")
+        try {
+            temporary.outputStream().buffered().use { writeTiled(document, it) }
+            // Read every ZIP entry to verify the completed archive and its CRCs
+            // without decoding tiles or allocating full-size layer bitmaps.
+            ZipInputStream(temporary.inputStream().buffered()).use { zip ->
+                val buffer = ByteArray(32 * 1024)
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    var count: Int
+                    while (zip.read(buffer).also { count = it } != -1) { }
+                    zip.closeEntry()
+                }
+            }
+            android.system.Os.rename(temporary.absolutePath, target.absolutePath)
+        } finally {
+            if (temporary.exists()) temporary.delete()
+        }
+    }
+
+    private fun tiledManifest(document: TiledDocument): String {
+        val root = JSONObject()
+        root.put("format", FORMAT_NAME)
+        root.put("formatVersion", CURRENT_VERSION)
+        root.put("document", JSONObject().apply {
+            put("name", document.metadata.name)
+            put("width", document.metadata.width)
+            put("height", document.metadata.height)
+            put("unit", document.metadata.unit)
+            put("dpi", document.metadata.dpi)
+            put("colorSpace", document.metadata.colorSpace)
+            put("background", document.metadata.background)
+        })
+        root.put("rendering", JSONObject().put("tileSize", TILE_SIZE))
+        root.put("layers", JSONArray().apply {
+            document.layers.forEach { layer ->
+                put(JSONObject().apply {
+                    put("id", layer.id)
+                    put("name", layer.name)
+                    put("visible", layer.visible)
+                    put("opacity", layer.opacity.toDouble())
+                    put("blendMode", layer.blendMode)
+                    put("locked", layer.locked)
+                })
+            }
+        })
+        document.selectedLayerId?.let { root.put("selectedLayerId", it) }
+        return root.toString(2)
     }
 
     fun write(document: Document, output: OutputStream) {
