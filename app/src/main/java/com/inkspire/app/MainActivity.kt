@@ -954,6 +954,8 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
             )
             undoStack.addLast(copy)
             trimHistory(undoStack)
+        } else {
+            clearHistory()
         }
         redoStack.forEach { recycleHistory(it) }
         redoStack.clear()
@@ -996,6 +998,11 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     }
 
     private fun pushStrokeHistory(layerId: Int, delta: TileDelta) {
+        if (delta.truncated) {
+            delta.release()
+            clearHistory()
+            return
+        }
         if (delta.before.isEmpty()) {
             delta.release()
             return
@@ -1296,13 +1303,20 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
 
     fun clearCanvas() {
         val deltas = LinkedHashMap<Int, TileDelta>()
+        var historyTruncated = false
         layers.filterNot { it.locked }.forEach { layer ->
             val edit = layer.tiles.beginFullEdit()
             layer.tiles.clear(edit)
             val delta = layer.tiles.finishEdit(edit)
-            if (delta.before.isNotEmpty()) deltas[layer.id] = delta else delta.release()
+            if (delta.truncated) {
+                historyTruncated = true
+                delta.release()
+            } else if (delta.before.isNotEmpty()) deltas[layer.id] = delta else delta.release()
         }
-        if (deltas.isNotEmpty()) {
+        if (historyTruncated) {
+            deltas.values.forEach { it.release() }
+            clearHistory()
+        } else if (deltas.isNotEmpty()) {
             redoStack.forEach { recycleHistory(it) }
             redoStack.clear()
             val history = CanvasHistory(selectedId = selectedLayerId, tileDeltas = deltas)
