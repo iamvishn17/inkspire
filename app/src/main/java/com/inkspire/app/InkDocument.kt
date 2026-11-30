@@ -165,15 +165,17 @@ internal object InkDocumentFormat {
                 for (tileY in 0 until rows) for (tileX in 0 until columns) {
                     val key = "layers/$i/tiles/${tileX}_${tileY}.png"
                     val bytes = entries[key] ?: continue // sparse transparent tile
-                    val tile = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                        ?: error("Invalid tile data: $key")
                     val left = tileX * TILE_SIZE
                     val top = tileY * TILE_SIZE
-                    require(tile.width == min(TILE_SIZE, metadata.width - left) &&
-                        tile.height == min(TILE_SIZE, metadata.height - top)) {
-                        tile.recycle()
+                    val expectedWidth = min(TILE_SIZE, metadata.width - left)
+                    val expectedHeight = min(TILE_SIZE, metadata.height - top)
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    require(bounds.outWidth == expectedWidth && bounds.outHeight == expectedHeight) {
                         "Tile dimensions do not match the document manifest."
                     }
+                    val tile = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        ?: error("Invalid tile data: $key")
                     canvas.drawBitmap(tile, left.toFloat(), top.toFloat(), null)
                     tile.recycle()
                 }
