@@ -455,7 +455,7 @@ private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, c
                     modifier = Modifier.clickable { surface?.let { view ->
                         val snap = view.snapshot()
                         val target = currentSaveUri
-                        if (target != null) InkDocumentBridge.writeToUri(context, target, view.layerData(), snap, activeDocumentName, activeDpi, activeUnit) else onSave(view.layerData(), snap)
+                        if (target != null) InkDocumentBridge.writeToUri(context, target, view.layerData(), snap, activeDocumentName, activeDpi, activeUnit) else onSave(view.layerData(), snap, activeDocumentName, activeDpi, activeUnit)
                         lastSavedBitmap = snap.copy(Bitmap.Config.ARGB_8888, false)
                         clearRecoveryCopies()
                         hasUnsavedChanges = false
@@ -506,7 +506,7 @@ private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, c
                         surface?.let { view ->
                             val snap = view.snapshot()
                             val target = currentSaveUri
-                            if (target != null) InkDocumentBridge.writeToUri(context, target, view.layerData(), snap, activeDocumentName, activeDpi, activeUnit) else onSave(view.layerData(), snap)
+                            if (target != null) InkDocumentBridge.writeToUri(context, target, view.layerData(), snap, activeDocumentName, activeDpi, activeUnit) else onSave(view.layerData(), snap, activeDocumentName, activeDpi, activeUnit)
                         }
                         showClosePrompt = false
                         hasUnsavedChanges = false
