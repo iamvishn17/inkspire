@@ -28,7 +28,7 @@ internal object InkDocumentBridge {
         InkDocumentFormat.write(InkDocumentFormat.Document(metadata, nativeLayers))
     }
 
-    fun writeToUri(context: Context, uri: Uri, layers: List<PsdLayer>, composite: Bitmap, name: String) {
+    fun writeToUri(context: Context, uri: Uri, layers: List<PsdLayer>, composite: Bitmap, name: String, dpi: Int = 300, unit: String = "px") {
         val extension = uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase()
         context.contentResolver.openOutputStream(uri)?.use { output ->
             if (extension == "ink") write(layers, composite, name, output, dpi, unit)
