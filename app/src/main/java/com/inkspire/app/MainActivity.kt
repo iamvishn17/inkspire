@@ -101,7 +101,7 @@ private fun InkspireApp() {
                     onSave = { layers, bitmap ->
                         val safe = projectName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "Artwork" }
                         val file = File(context.filesDir, "$safe.ink")
-                        file.outputStream().buffered().use { InkDocumentBridge.write(layers, bitmap, projectName, it, projectDpi, projectUnit) }
+                        InkDocumentBridge.writeAtomically(layers, bitmap, projectName, file, projectDpi, projectUnit)
                         recent = (listOf(projectName) + recent.filterNot { it == projectName }).take(12)
                         prefs.edit().putStringSet("recent_projects", recent.toSet()).apply()
                     }
@@ -271,6 +271,7 @@ private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, c
     var pressureSensitivity by remember { mutableFloatStateOf(1f) }
     val context = LocalContext.current
     val autosaveStore = remember(context) { InkAutosaveStore(File(context.filesDir, "inkspire-recovery")) }
+    fun clearRecoveryCopies() { autosaveStore.recoverableDocuments().forEach { autosaveStore.discard(it) } }
     val autosaveExecutor = remember { java.util.concurrent.Executors.newSingleThreadExecutor() }
     val autosaveHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     var pendingRecovery by remember { mutableStateOf(autosaveStore.recoverableDocuments().firstOrNull()) }
@@ -365,6 +366,7 @@ private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, c
                             if (target != null) InkDocumentBridge.writeToUri(context, target, view.layerData(), snap, activeDocumentName, activeDpi, activeUnit)
                             else onSave(view.layerData(), snap)
                             lastSavedBitmap = snap.copy(Bitmap.Config.ARGB_8888, false)
+                            clearRecoveryCopies()
                             hasUnsavedChanges = false
                         }
                     },
@@ -455,6 +457,7 @@ private fun WorkspaceScreen(name: String, canvasWidth: Int, canvasHeight: Int, c
                         val target = currentSaveUri
                         if (target != null) InkDocumentBridge.writeToUri(context, target, view.layerData(), snap, activeDocumentName, activeDpi, activeUnit) else onSave(view.layerData(), snap)
                         lastSavedBitmap = snap.copy(Bitmap.Config.ARGB_8888, false)
+                        clearRecoveryCopies()
                         hasUnsavedChanges = false
                     } }.padding(7.dp))
                 Text("Home", color = TextMuted, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onBack).padding(7.dp))
