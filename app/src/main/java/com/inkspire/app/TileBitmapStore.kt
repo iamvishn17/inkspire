@@ -65,9 +65,11 @@ internal class TileBitmapStore(
 
     internal fun putTile(tileX: Int, tileY: Int, bitmap: Bitmap) {
         require(tileX >= 0 && tileY >= 0)
-        val expectedWidth = tileWidth(tileX)
-        val expectedHeight = tileHeight(tileY)
-        require(expectedWidth > 0 && expectedHeight > 0)
+        val tileLeft = tileX.toLong() * tileSize
+        val tileTop = tileY.toLong() * tileSize
+        require(tileLeft < width && tileTop < height)
+        val expectedWidth = min(tileSize.toLong(), width.toLong() - tileLeft).toInt()
+        val expectedHeight = min(tileSize.toLong(), height.toLong() - tileTop).toInt()
         require(bitmap.width == expectedWidth && bitmap.height == expectedHeight)
         val k = key(tileX, tileY)
         tiles.remove(k)?.let { if (!it.isRecycled) it.recycle() }
