@@ -775,7 +775,10 @@ private data class CanvasHistory(
     val selectedId: Int,
     val tileLayerId: Int? = null,
     val tileDelta: TileDelta? = null
-)
+) {
+    val memoryBytes: Long
+        get() = (layers?.sumOf { it.tiles.allocatedPixelCount() * 4L } ?: 0L) + (tileDelta?.memoryBytes ?: 0L)
+}
 
 private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: Int = 3000) : View(context) {
     private var documentWidth = initialWidth.coerceAtLeast(1)
@@ -796,6 +799,7 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
     private val layers = mutableListOf<CanvasLayer>()
     private val undoStack = ArrayDeque<CanvasHistory>()
     private val redoStack = ArrayDeque<CanvasHistory>()
+    private val maxHistoryBytes = 64L * 1024L * 1024L
     private var nextLayerId = 1
     private var selectedLayerId = 1
     private var opacityEditActive = false
@@ -886,10 +890,23 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
             layers.map { CanvasHistoryLayer(it.id, it.name, it.tiles.deepCopy(), it.visible, it.opacity) },
             selectedLayerId
         )
-        undoStack.addLast(copy)
-        while (undoStack.size > 20) recycleHistory(undoStack.removeFirst())
+        if (copy.memoryBytes <= maxHistoryBytes) {
+            undoStack.addLast(copy)
+            trimHistory(undoStack)
+        } else {
+            recycleHistory(copy)
+        }
         redoStack.forEach { recycleHistory(it) }
         redoStack.clear()
+    }
+
+    private fun trimHistory(stack: ArrayDeque<CanvasHistory>) {
+        var total = stack.sumOf { it.memoryBytes }
+        while (stack.isNotEmpty() && total > maxHistoryBytes) {
+            val removed = stack.removeFirst()
+            total -= removed.memoryBytes
+            recycleHistory(removed)
+        }
     }
 
     private fun recycleHistory(history: CanvasHistory) {
@@ -922,8 +939,13 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         }
         redoStack.forEach { recycleHistory(it) }
         redoStack.clear()
-        undoStack.addLast(CanvasHistory(selectedId = selectedLayerId, tileLayerId = layerId, tileDelta = delta))
-        while (undoStack.size > 20) recycleHistory(undoStack.removeFirst())
+        val history = CanvasHistory(selectedId = selectedLayerId, tileLayerId = layerId, tileDelta = delta)
+        if (history.memoryBytes <= maxHistoryBytes) {
+            undoStack.addLast(history)
+            trimHistory(undoStack)
+        } else {
+            recycleHistory(history)
+        }
     }
 
     fun undo() {
@@ -933,11 +955,16 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         if (delta != null && history.tileLayerId != null) {
             layers.firstOrNull { it.id == history.tileLayerId }?.tiles?.applyDelta(delta, useAfter = false)
             redoStack.addLast(history)
+            trimHistory(redoStack)
             publishLayers()
             onContentChanged?.invoke()
             invalidate()
         } else {
-            redoStack.addLast(snapshotHistory())
+            val redoSnapshot = snapshotHistory()
+            if (redoSnapshot.memoryBytes <= maxHistoryBytes) {
+                redoStack.addLast(redoSnapshot)
+                trimHistory(redoStack)
+            } else recycleHistory(redoSnapshot)
             restoreHistory(history)
         }
     }
@@ -949,11 +976,16 @@ private class InkCanvasView(context: Context, initialWidth: Int = 3000, initialH
         if (delta != null && history.tileLayerId != null) {
             layers.firstOrNull { it.id == history.tileLayerId }?.tiles?.applyDelta(delta, useAfter = true)
             undoStack.addLast(history)
+            trimHistory(undoStack)
             publishLayers()
             onContentChanged?.invoke()
             invalidate()
         } else {
-            undoStack.addLast(snapshotHistory())
+            val undoSnapshot = snapshotHistory()
+            if (undoSnapshot.memoryBytes <= maxHistoryBytes) {
+                undoStack.addLast(undoSnapshot)
+                trimHistory(undoStack)
+            } else recycleHistory(undoSnapshot)
             restoreHistory(history)
         }
     }
