@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -435,7 +436,8 @@ data class EngineBundle(
     val history: HistoryController,
     val document: DocumentController,
     val autosave: AutosaveController,
-    val io: ImportExportController
+    val io: ImportExportController,
+    val attachCanvas: ((InkCanvasView) -> Unit)? = null
 )
 
 fun fakeEngineBundle(): EngineBundle = EngineBundle(
@@ -929,48 +931,24 @@ fun CanvasHud(
 }
 
 @Composable
-fun CanvasHost(canvasWidth: Int, canvasHeight: Int, background: BackgroundSpec, modifier: Modifier = Modifier) {
+fun CanvasHost(engine: EngineBundle, canvasWidth: Int, canvasHeight: Int, background: BackgroundSpec, modifier: Modifier = Modifier) {
     val c = LocalInkspireColors.current
-    var zoom by remember { mutableStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
-
-    // The canvas viewport is a hard clipping boundary. Zooming may move the
-    // document outside this viewport, but it must never paint over workspace UI.
     Box(
-        modifier.fillMaxSize().clipToBounds().background(c.bg)
-            .pointerInput(Unit) {
-                detectTransformGestures { _, pan, zoomChange, _ ->
-                    offset += pan
-                    zoom = (zoom * zoomChange).coerceIn(0.1f, 20f)
-                }
-            },
+        modifier.fillMaxSize().clipToBounds().background(c.bg),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(Modifier.fillMaxSize().clipToBounds()) {
-            val baseScale = minOf(size.width / canvasWidth.toFloat(), size.height / canvasHeight.toFloat()) * 0.9f
-            val finalScale = baseScale * zoom
-            val drawW = canvasWidth * finalScale
-            val drawH = canvasHeight * finalScale
-            val originX = (size.width - drawW) / 2f + offset.x
-            val originY = (size.height - drawH) / 2f + offset.y
-
-            if (background is BackgroundSpec.Transparent) {
-                drawCheckerboard(originX, originY, drawW, drawH)
-            } else {
-                val bg = when (background) {
-                    is BackgroundSpec.White -> Color.White
-                    is BackgroundSpec.Hex -> Color(background.argb)
-                    else -> Color.White
+        AndroidView(
+            modifier = Modifier.fillMaxSize().clipToBounds(),
+            factory = { context ->
+                InkCanvasView(context, canvasWidth, canvasHeight).also { view ->
+                    engine.attachCanvas?.invoke(view)
                 }
-                drawRect(color = bg, topLeft = Offset(originX, originY), size = Size(drawW, drawH))
+            },
+            update = { view ->
+                // The document controller owns document resets; this update only
+                // reattaches callbacks after AndroidView reuse.
+                engine.attachCanvas?.invoke(view)
             }
-            drawRect(color = c.outline, topLeft = Offset(originX, originY), size = Size(drawW, drawH), style = Stroke(width = 1f))
-        }
-
-        Text(
-            "Drawing engine not attached · gesture scaffold active",
-            color = c.onSurfaceMuted, fontSize = 11.sp,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp)
         )
     }
 }
@@ -1289,6 +1267,7 @@ fun WorkspaceScreen(engine: EngineBundle, onExit: () -> Unit) {
 
                     Box(Modifier.weight(1f)) {
                         CanvasHost(
+                            engine = engine,
                             canvasWidth = doc?.width ?: 2000,
                             canvasHeight = doc?.height ?: 2000,
                             background = doc?.background ?: BackgroundSpec.White
@@ -1578,7 +1557,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val engine: EngineBundle = fakeEngineBundle()
+        val engine: EngineBundle = RasterEngineBundle(this).bundle
         setContent {
             InkspireTheme(darkTheme = true) {
                 Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
