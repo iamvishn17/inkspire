@@ -333,6 +333,8 @@ internal class InkCanvasView(context: Context, initialWidth: Int = 3000, initial
         }
     }
 
+    fun clearUndoHistory() { clearHistory() }
+
     private fun clearHistory() {
         undoStack.forEach { recycleHistory(it) }
         redoStack.forEach { recycleHistory(it) }
