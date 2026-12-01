@@ -10,7 +10,7 @@ import java.io.OutputStream
  * Layer import intentionally supports the uncompressed, full-canvas 8-bit RGB
  * layer records written by this app. PSD interchange currently preserves
  * layer pixels, names, visibility and opacity; Inkspire-specific lock and
- * blend metadata remain authoritative in the native .ink document. The
+ * blend metadata are retained by the live document engine. The
  * flattened reader is a separate fallback for simple raw-composite PSD files.
  */
 internal data class PsdLayer(val name: String, val bitmap: Bitmap, val visible: Boolean = true, val opacity: Float = 1f)
