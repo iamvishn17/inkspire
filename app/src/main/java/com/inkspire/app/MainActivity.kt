@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.navigation.compose.NavHost
@@ -745,6 +747,7 @@ fun ToolRail(active: ToolId, onSelect: (ToolId) -> Unit) {
         Modifier
             .width(Dimens.ToolRailWidth)
             .fillMaxHeight()
+            .zIndex(1f)
             .background(c.surface)
             .verticalScroll(rememberScrollState())
             .padding(vertical = Dimens.Sm),
@@ -931,8 +934,10 @@ fun CanvasHost(canvasWidth: Int, canvasHeight: Int, background: BackgroundSpec, 
     var zoom by remember { mutableStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
 
+    // The canvas viewport is a hard clipping boundary. Zooming may move the
+    // document outside this viewport, but it must never paint over workspace UI.
     Box(
-        modifier.fillMaxSize().background(c.bg)
+        modifier.fillMaxSize().clipToBounds().background(c.bg)
             .pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoomChange, _ ->
                     offset += pan
@@ -941,7 +946,7 @@ fun CanvasHost(canvasWidth: Int, canvasHeight: Int, background: BackgroundSpec, 
             },
         contentAlignment = Alignment.Center
     ) {
-        Canvas(Modifier.fillMaxSize()) {
+        Canvas(Modifier.fillMaxSize().clipToBounds()) {
             val baseScale = minOf(size.width / canvasWidth.toFloat(), size.height / canvasHeight.toFloat()) * 0.9f
             val finalScale = baseScale * zoom
             val drawW = canvasWidth * finalScale
@@ -1002,7 +1007,7 @@ fun LayersPanel(
     val c = LocalInkspireColors.current
     val selected = layers.find { it.id == selectedId }
 
-    Column(modifier.fillMaxHeight().background(c.surface)) {
+    Column(modifier.fillMaxHeight().zIndex(1f).background(c.surface)) {
         Row(
             Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
