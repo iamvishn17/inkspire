@@ -22,7 +22,8 @@ class RasterEngineBundle(private val context: Context) {
         history = RasterHistoryController(host),
         document = RasterDocumentController(host),
         autosave = RasterAutosaveController(host),
-        io = RasterImportExportController(host, context)
+        io = RasterImportExportController(host, context),
+        attachCanvas = ::attach
     )
 
     fun attach(view: InkCanvasView) = host.attach(view)
