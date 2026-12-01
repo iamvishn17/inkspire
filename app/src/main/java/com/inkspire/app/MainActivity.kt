@@ -4,6 +4,8 @@ package com.inkspire.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -1222,12 +1224,31 @@ fun WorkspaceScreen(engine: EngineBundle, onExit: () -> Unit) {
     fun toast(msg: String) { scope.launch { snackbar.showSnackbar(msg) } }
     fun notImplemented() { toast("Not yet available") }
 
+    val openImage = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val result = engine.io.importAsNewDocument(uri.toString())
+            toast(result.exceptionOrNull()?.message ?: "Image opened")
+        }
+    }
+    val importLayer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val result = engine.io.importAsLayer(uri.toString())
+            toast(result.exceptionOrNull()?.message ?: "Image imported as layer")
+        }
+    }
+    val exportPng = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
+        if (uri != null) scope.launch {
+            val result = engine.io.exportFullImage(ExportFormat.Png, uri.toString(), true, 100)
+            toast(result.exceptionOrNull()?.message ?: "PNG exported")
+        }
+    }
+
     val menuActions = remember {
         WorkspaceMenuActions(
-            onNew = { notImplemented() }, onOpen = { notImplemented() },
-            onSave = { notImplemented() }, onSaveAs = { notImplemented() }, onSaveCopy = { notImplemented() },
+            onNew = { notImplemented() }, onOpen = { openImage.launch(arrayOf("image/*")) },
+            onSave = { exportPng.launch("Inkspire.png") }, onSaveAs = { exportPng.launch("Inkspire.png") }, onSaveCopy = { exportPng.launch("Inkspire copy.png") },
             onRevert = { notImplemented() }, onClose = onExit,
-            onImport = { notImplemented() }, onExport = { notImplemented() },
+            onImport = { importLayer.launch(arrayOf("image/*")) }, onExport = { exportPng.launch("Inkspire.png") },
             onUndo = { engine.history.undo() }, onRedo = { engine.history.redo() },
             onFill = { engine.drawing.fillCanvas(ui.brush.color); toast("Fill applied") },
             onClear = { engine.drawing.clearCanvas(); toast("Canvas cleared") },
