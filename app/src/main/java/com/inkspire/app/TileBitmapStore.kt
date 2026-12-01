@@ -41,7 +41,7 @@ internal class TileEditTransaction internal constructor() {
 internal class TileBitmapStore(
     val width: Int,
     val height: Int,
-    private val tileSize: Int = InkDocumentFormat.TILE_SIZE
+    private val tileSize: Int = EngineLimits.TILE_SIZE
 ) {
     private val tiles = LinkedHashMap<Long, Bitmap>(16, 0.75f, true)
     private val compressedTiles = LinkedHashMap<Long, ByteArray>()
@@ -49,8 +49,8 @@ internal class TileBitmapStore(
 
     init {
         require(width > 0 && height > 0)
-        require(tileSize == InkDocumentFormat.TILE_SIZE)
-        require(width <= InkDocumentFormat.MAX_DIMENSION && height <= InkDocumentFormat.MAX_DIMENSION)
+        require(tileSize == EngineLimits.TILE_SIZE)
+        require(width <= EngineLimits.MAX_DIMENSION && height <= EngineLimits.MAX_DIMENSION)
     }
 
     private fun key(x: Int, y: Int): Long = (y.toLong() shl 32) or (x.toLong() and 0xffffffffL)
@@ -409,9 +409,9 @@ internal class TileBitmapStore(
     companion object {
         private const val MAX_EDIT_UNDO_BYTES = 32L * 1024L * 1024L
 
-        fun fromBitmapFitted(source: Bitmap, targetWidth: Int, targetHeight: Int, tileSize: Int = InkDocumentFormat.TILE_SIZE): TileBitmapStore {
+        fun fromBitmapFitted(source: Bitmap, targetWidth: Int, targetHeight: Int, tileSize: Int = EngineLimits.TILE_SIZE): TileBitmapStore {
             require(targetWidth > 0 && targetHeight > 0)
-            require(targetWidth.toLong() * targetHeight.toLong() <= InkDocumentFormat.MAX_PIXELS)
+            require(targetWidth.toLong() * targetHeight.toLong() <= EngineLimits.MAX_PIXELS)
             val store = TileBitmapStore(targetWidth, targetHeight, tileSize)
             try {
             val scale = min(targetWidth.toFloat() / source.width, targetHeight.toFloat() / source.height)
@@ -444,7 +444,7 @@ internal class TileBitmapStore(
             }
         }
 
-        fun fromBitmap(source: Bitmap, tileSize: Int = InkDocumentFormat.TILE_SIZE): TileBitmapStore {
+        fun fromBitmap(source: Bitmap, tileSize: Int = EngineLimits.TILE_SIZE): TileBitmapStore {
             val store = TileBitmapStore(source.width, source.height, tileSize)
             try {
             val columns = ceil(source.width / tileSize.toDouble()).toInt()
