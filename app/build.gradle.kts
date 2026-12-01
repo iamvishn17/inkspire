@@ -12,8 +12,8 @@ android {
         applicationId = "com.inkspire.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.0.4"
+        versionCode = 8
+        versionName = "0.5.0-deepseek"
     }
 
     buildFeatures { compose = true }
@@ -31,6 +31,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.navigation:navigation-compose:2.8.5")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
