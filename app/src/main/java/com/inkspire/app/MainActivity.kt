@@ -308,6 +308,17 @@ interface ImportExportController {
     suspend fun exportCurrentLayer(format: ExportFormat, uri: String, includeBackground: Boolean, quality: Int): Result<Unit>
 }
 
+/** Shared engine contract consumed by the workspace UI. */
+data class EngineBundle(
+    val drawing: DrawingEngine,
+    val layers: LayerController,
+    val history: HistoryController,
+    val document: DocumentController,
+    val autosave: AutosaveController,
+    val io: ImportExportController,
+    val attachCanvas: ((InkCanvasView) -> Unit)? = null
+)
+
 // ============================================================================
 // SHARED COMPONENTS
 // ============================================================================
