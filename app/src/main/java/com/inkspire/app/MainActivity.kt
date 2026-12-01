@@ -571,7 +571,11 @@ fun InkspireNavHost(engine: EngineBundle) {
     val nav = rememberNavController()
     NavHost(navController = nav, startDestination = Routes.HOME) {
         composable(Routes.HOME) {
-            HomeScreen(onOpenWorkspace = { nav.navigate(Routes.WORKSPACE) })
+            val scope = rememberCoroutineScope()
+            HomeScreen(onOpenWorkspace = { info ->
+                if (info != null) scope.launch { engine.document.createNew(info) }
+                nav.navigate(Routes.WORKSPACE)
+            })
         }
         composable(Routes.WORKSPACE) {
             WorkspaceScreen(engine = engine, onExit = { nav.popBackStack() })
@@ -595,7 +599,7 @@ fun sampleRecents() = listOf(
 )
 
 @Composable
-fun HomeScreen(onOpenWorkspace: () -> Unit) {
+fun HomeScreen(onOpenWorkspace: (DocumentInfo?) -> Unit) {
     val c = LocalInkspireColors.current
     val recents = remember { sampleRecents() }
     var showNewDoc by remember { mutableStateOf(false) }
@@ -655,7 +659,7 @@ fun HomeScreen(onOpenWorkspace: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(recents) { rp -> RecentCard(rp) { onOpenWorkspace() } }
+                    items(recents) { rp -> RecentCard(rp) { onOpenWorkspace(null) } }
                 }
             }
         }
@@ -663,7 +667,7 @@ fun HomeScreen(onOpenWorkspace: () -> Unit) {
 
     if (showNewDoc) NewDocumentDialog(
         onDismiss = { showNewDoc = false },
-        onCreate = { showNewDoc = false; onOpenWorkspace() }
+        onCreate = { info -> showNewDoc = false; onOpenWorkspace(info) }
     )
     if (showPreferences) PreferencesDialog(
         onDismiss = { showPreferences = false },
@@ -1290,7 +1294,7 @@ fun WorkspaceScreen(engine: EngineBundle, onExit: () -> Unit) {
                             onAdd = { engine.layers.add() },
                             onDuplicate = { engine.layers.duplicate(it) },
                             onDelete = { engine.layers.delete(it) },
-                            onRename = { notImplemented() },
+                            onRename = { id, name -> engine.layers.rename(id, name) },
                             onToggleVisibility = { id, v -> engine.layers.setVisibility(id, v) },
                             onToggleLock = { id, v -> engine.layers.setLocked(id, v) },
                             onOpacity = { id, v -> engine.layers.setOpacity(id, v) },
