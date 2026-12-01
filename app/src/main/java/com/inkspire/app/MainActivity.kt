@@ -1294,7 +1294,7 @@ fun WorkspaceScreen(engine: EngineBundle, onExit: () -> Unit) {
                             onAdd = { engine.layers.add() },
                             onDuplicate = { engine.layers.duplicate(it) },
                             onDelete = { engine.layers.delete(it) },
-                            onRename = { id, name -> engine.layers.rename(id, name) },
+                            onRename = { notImplemented() },
                             onToggleVisibility = { id, v -> engine.layers.setVisibility(id, v) },
                             onToggleLock = { id, v -> engine.layers.setLocked(id, v) },
                             onOpacity = { id, v -> engine.layers.setOpacity(id, v) },
