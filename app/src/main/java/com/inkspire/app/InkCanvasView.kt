@@ -99,6 +99,7 @@ internal class InkCanvasView(context: Context, initialWidth: Int = 3000, initial
     private var eraser = false
     private var brushOpacity = 1f
     private var pressureSensitivity = 1f
+    private var pressureEnabled = true
     var onContentChanged: (() -> Unit)? = null
     var onLayersChanged: ((List<LayerUiState>) -> Unit)? = null
     private var zoom = 1f
@@ -140,6 +141,7 @@ internal class InkCanvasView(context: Context, initialWidth: Int = 3000, initial
     }
 
     fun setPressureSensitivity(value: Float) { pressureSensitivity = value.coerceIn(0.1f, 2f) }
+    fun setPressureEnabled(enabled: Boolean) { pressureEnabled = enabled }
     fun setEraser(enabled: Boolean) { eraser = enabled }
     fun setZoom(value: Float) { zoom = value.coerceIn(0.2f, 8f); invalidate() }
     fun fitToScreen() { zoom = 1f; offsetX = 0f; offsetY = 0f; invalidate() }
@@ -619,7 +621,7 @@ internal class InkCanvasView(context: Context, initialWidth: Int = 3000, initial
         activeStrokeEdit = activeLayer.tiles.beginEdit()
         paint.color = color
         paint.alpha = (brushOpacity * 255f).toInt().coerceIn(0, 255)
-        paint.strokeWidth = size * max(0.15f, event.pressure) * pressureSensitivity
+        paint.strokeWidth = size * (if (pressureEnabled) max(0.15f, event.pressure) else 1f) * pressureSensitivity
         paint.xfermode = if (eraser) android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR) else null
         path.reset()
         path.moveTo(x, y)
