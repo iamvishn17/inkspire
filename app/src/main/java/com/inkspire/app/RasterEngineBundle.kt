@@ -117,7 +117,8 @@ private class RasterDrawingEngine(private val host: RasterEngineHost) : DrawingE
     private fun applyBrush() {
         val view = host.canvas ?: return
         view.setBrush(brush.color.toArgb(), brush.size, activeTool == ToolId.Eraser, brush.opacity)
-        view.setPressureSensitivity(if (brush.pressureEnabled) 1f else 0f)
+        view.setPressureEnabled(brush.pressureEnabled)
+        view.setPressureSensitivity(1f)
     }
 
     override fun fillCanvas(color: Color) {
@@ -145,7 +146,7 @@ private class RasterLayerController(private val host: RasterEngineHost) : LayerC
         if (name != "New Layer") v.renameLayer(id, name)
         host.changed()
     }
-    override fun duplicate(id: String) { view()?.duplicateLayer(); host.changed() }
+    override fun duplicate(id: String) { val v = view() ?: return; v.selectLayer(id.toIntOrNull() ?: return); v.duplicateLayer(); host.changed() }
     override fun delete(id: String) { view()?.selectLayer(id.toIntOrNull() ?: return); view()?.deleteLayer(); host.changed() }
     override fun rename(id: String, name: String) { view()?.renameLayer(id.toIntOrNull() ?: return, name); host.changed() }
     override fun setVisibility(id: String, visible: Boolean) {
