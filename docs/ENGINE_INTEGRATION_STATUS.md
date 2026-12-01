@@ -19,7 +19,8 @@ The legacy sparse tile store (`TileBitmapStore.kt`) is retained as the pixel-sto
 - Tile-delta/snapshot undo and redo.
 - Canvas clear, fill, rotate 90 degrees and horizontal/vertical flip.
 - Image bitmap import into a new canvas or as a new layer.
-- PNG, JPEG and WebP image export paths.
+- Android file-picker image open and import-as-layer actions.
+- PNG export through the Android create-document picker. The controller also exposes JPEG and WebP encoders.
 
 ## Deliberately excluded
 
