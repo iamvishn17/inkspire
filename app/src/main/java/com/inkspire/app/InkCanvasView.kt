@@ -9,7 +9,7 @@ import android.view.MotionEvent
 import android.view.View
 import kotlin.math.max
 
-internal data class LayerUiState(
+data class LayerUiState(
     val id: Int,
     val name: String,
     val visible: Boolean,
