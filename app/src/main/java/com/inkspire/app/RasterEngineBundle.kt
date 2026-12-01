@@ -28,7 +28,7 @@ class RasterEngineBundle(private val context: Context) {
     fun attach(view: InkCanvasView) = host.attach(view)
 }
 
-private class RasterEngineHost(private val context: Context) {
+private class RasterEngineHost(internal val context: Context) {
     var canvas: InkCanvasView? = null
         private set
     val layers = MutableStateFlow<List<LayerInfo>>(emptyList())
