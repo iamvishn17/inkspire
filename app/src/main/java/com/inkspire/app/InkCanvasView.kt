@@ -184,6 +184,35 @@ internal class InkCanvasView(context: Context, initialWidth: Int = 3000, initial
 
     fun syncLayersUi() { publishLayers() }
 
+    fun resetDocument(width: Int, height: Int, background: String = "white") {
+        require(width in 1..EngineLimits.MAX_DIMENSION && height in 1..EngineLimits.MAX_DIMENSION)
+        require(width.toLong() * height.toLong() <= EngineLimits.MAX_PIXELS) {
+            "Canvas exceeds the raster engine memory safety limit."
+        }
+        layers.forEach { it.tiles.release() }
+        layers.clear()
+        clearHistory()
+        documentWidth = width
+        documentHeight = height
+        documentBackground = background
+        nextLayerId = 1
+        selectedLayerId = nextLayerId++
+        layers.add(CanvasLayer(selectedLayerId, "Layer 1", TileBitmapStore(width, height)))
+        zoom = 1f
+        offsetX = 0f
+        offsetY = 0f
+        publishLayers()
+        onContentChanged?.invoke()
+        invalidate()
+    }
+
+    fun layerUiState(): List<LayerUiState> = layers.map {
+        LayerUiState(it.id, it.name, it.visible, it.opacity, it.id == selectedLayerId, it.locked, it.blendMode)
+    }
+    fun documentSize() = documentWidth to documentHeight
+    fun documentBackground() = documentBackground
+
+
     private fun publishLayers() {
         onLayersChanged?.invoke(layers.map {
             LayerUiState(it.id, it.name, it.visible, it.opacity, it.id == selectedLayerId, it.locked, it.blendMode)
