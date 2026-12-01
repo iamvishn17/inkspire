@@ -56,7 +56,7 @@ private data class CanvasHistory(
             (tileDelta?.memoryBytes ?: 0L) + (tileDeltas?.values?.sumOf { it.memoryBytes } ?: 0L)
 }
 
-internal class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: Int = 3000) : View(context) {
+class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: Int = 3000) : View(context) {
     private var documentWidth = initialWidth.coerceAtLeast(1)
     private var documentHeight = initialHeight.coerceAtLeast(1)
     private var documentBackground = "white"
