@@ -205,7 +205,7 @@ private class RasterDocumentController(private val host: RasterEngineHost) : Doc
 
 private class RasterAutosaveController(private val host: RasterEngineHost) : AutosaveController {
     override val status: StateFlow<AutosaveStatus> = host.autosaveStatus.asStateFlow()
-    override val recoverable: StateFlow<List<RecoveryEntry>> = MutableStateFlow(emptyList()).asStateFlow()
+    override val recoverable: StateFlow<List<RecoveryEntry>> = MutableStateFlow<List<RecoveryEntry>>(emptyList()).asStateFlow()
     override fun scheduleAutosave() { /* In-memory engine only: no false claim of disk autosave. */ }
     override suspend fun recover(id: String): Result<Unit> = Result.failure(UnsupportedOperationException("Recovery is unavailable without a project-file format."))
     override suspend fun discard(id: String) {}
