@@ -825,7 +825,7 @@ fun MenuBar(
         MenuId.Layer to layerItems, MenuId.Select to selectItems, MenuId.Filter to filterItems
     )
     Row(
-        Modifier.fillMaxWidth().height(Dimens.MenuBarHeight).background(c.surface),
+        Modifier.fillMaxWidth().height(Dimens.MenuBarHeight).zIndex(2f).background(c.surface),
         verticalAlignment = Alignment.CenterVertically
     ) {
         MenuId.entries.forEach { menu ->
@@ -886,7 +886,7 @@ fun PropertyBar(
 ) {
     val c = LocalInkspireColors.current
     Row(
-        Modifier.fillMaxWidth().height(Dimens.PropertyBarHeight).background(c.surfaceVar).padding(horizontal = 10.dp),
+        Modifier.fillMaxWidth().height(Dimens.PropertyBarHeight).zIndex(2f).background(c.surfaceVar).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
