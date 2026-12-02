@@ -473,6 +473,24 @@ fun sampleRecents() = listOf(
 @Composable
 fun HomeScreen(onOpenWorkspace: (DocumentInfo?) -> Unit) {
     val c = LocalInkspireColors.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val exportScope = rememberCoroutineScope()
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip")
+    ) { destination ->
+        if (destination != null) {
+            exportScope.launch {
+                val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    Sentinel.exportDiagnostics(context, destination)
+                }
+                val message = result.fold(
+                    { "Diagnostics ZIP exported (" + (it / 1024) + " KB)" },
+                    { "Diagnostics export failed: " + (it.message ?: "unknown error") }
+                )
+                android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     val recents = remember { sampleRecents() }
     var showNewDoc by remember { mutableStateOf(false) }
     var showPreferences by remember { mutableStateOf(false) }
@@ -548,7 +566,10 @@ fun HomeScreen(onOpenWorkspace: (DocumentInfo?) -> Unit) {
         onDismiss = { showProfile = false },
         onPreferences = { showProfile = false; showPreferences = true },
         onDiagnostics = { showProfile = false; showSentinel = true },
-        onCrashLogs = { showProfile = false; showCrashLogs = true }
+        onCrashLogs = { showProfile = false; showCrashLogs = true },
+        onExportDiagnostics = {
+            exportLauncher.launch("Inkspire-Diagnostics-" + java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date()) + ".zip")
+        }
     )
     if (showPreferences) PreferencesDialog(
         onDismiss = { showPreferences = false },
