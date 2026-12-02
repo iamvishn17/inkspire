@@ -402,8 +402,14 @@ private class RasterEngineHost(internal val context: Context) {
         val doc = withContext(Dispatchers.IO) { InkCodecV2.openWorkDir(dir) }
         withContext(Dispatchers.Main.immediate) {
             val view = requireNotNull(canvas) { "Canvas is not attached." }
-            runCatching { inkDocument?.close() }
-            val mapping = view.loadInkDocument(doc)
+            val previousDocument = inkDocument
+            val mapping = try {
+                view.loadInkDocument(doc)
+            } catch (error: Throwable) {
+                runCatching { doc.close() }
+                throw error
+            }
+            runCatching { previousDocument?.close() }
             formatLayerIds.clear()
             mapping.forEach { (formatId, canvasId) -> formatLayerIds[canvasId] = formatId }
             inkDocument = doc
