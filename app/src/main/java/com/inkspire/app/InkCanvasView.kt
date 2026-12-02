@@ -783,6 +783,10 @@ class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: I
         invalidate()
     }
 
+    internal fun finishActiveStrokeForSave() {
+        if (drawing) finishStroke()
+    }
+
     private fun finishStroke() {
         if (drawing) {
             path.reset()
