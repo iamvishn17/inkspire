@@ -36,3 +36,30 @@ The existing stroke undo/redo deltas still use bounded in-memory bitmap copies. 
 ## Safety notes
 
 The swap layer writes a tile to disk before recycling its decoded bitmap. If the disk write fails, the current implementation retains the decoded bitmap and surfaces the storage failure rather than silently discarding the user's pixels. The swap file is bounded, but a device with critically low storage can still make editing fail; graceful UI-level storage warnings and operation rollback remain to be wired.
+
+
+## Ink format v2 foundation added
+
+The DeepSeek-provided InkFormatV2.kt source has been added under app/src/main/java/com/inkspire/app/format/InkFormatV2.kt on this branch. This is a format/storage foundation only; it is not yet wired into the current InkCanvasView / RasterEngineBundle document lifecycle.
+
+The initial hardening pass made these changes:
+
+- Tile WAL writes now flush the buffered stream and sync the still-open file descriptor before committing.
+- Tile replacement uses an atomic move where supported and a rollback-capable backup/rename fallback instead of deleting the last committed tile first.
+- Startup recovery validates pending tile records by decoding them and replays complete records; invalid/torn pending records are discarded.
+- Closing a tile store flushes dirty tiles before marking the store closed.
+- Dirty LRU entries are persisted before eviction, preventing dirty tiles from disappearing from the cache before flushDirty().
+- Raw/deflate tile decoders reject dimensions larger than the declared tile size and read headers/pixel buffers fully rather than assuming one InputStream read fills them.
+- Manifest validation checks the tile codec and constrains document/layer IDs and parent references.
+- Manifest writes sync the temporary file before replacement.
+- .ink export streams tile files into the ZIP instead of reading each tile fully into a ByteArray.
+- ZIP import now rejects unsafe tile path components before constructing extraction paths.
+
+## Remaining format and engine integration work
+
+- ZIP import still needs strict per-entry/total uncompressed byte limits, duplicate-entry checks, manifest-to-tile membership validation, and staging-directory commit tests.
+- Metadata transactions need a versioned journal/checkpoint protocol. Tile WAL replay alone is not complete document crash recovery.
+- The format is not yet connected to the active canvas, layer controller, autosave controller, or Save/Open UI.
+- The format's own LRU is per layer store; it is not the global RAM manager required for the 2 GB process target.
+- Persistent tile-revision undo/redo, global memory accounting, tiled image export, and automated tests remain outstanding.
+- No APK/package build is being produced. The branch workflow runs gradle :app:compileDebugKotlin only.
