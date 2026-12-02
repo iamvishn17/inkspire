@@ -425,6 +425,10 @@ internal class TileBitmapStore(
 
     /** Materializes a full-size bitmap for compatibility APIs only. */
     fun toBitmap(): Bitmap {
+        val materializedBytes = width.toLong() * height.toLong() * 4L
+        require(materializedBytes <= EngineLimits.MAX_MATERIALIZED_BITMAP_BYTES) {
+            "This layer is too large to materialize as one bitmap. Use tiled export."
+        }
         val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         drawTo(Canvas(result))
         return result
@@ -438,7 +442,7 @@ internal class TileBitmapStore(
     }
 
     companion object {
-        private const val MAX_EDIT_UNDO_BYTES = 32L * 1024L * 1024L
+        private const val MAX_EDIT_UNDO_BYTES = EngineLimits.MAX_EDIT_UNDO_BYTES
 
         fun fromBitmapFitted(source: Bitmap, targetWidth: Int, targetHeight: Int, tileSize: Int = EngineLimits.TILE_SIZE): TileBitmapStore {
             require(targetWidth > 0 && targetHeight > 0)
