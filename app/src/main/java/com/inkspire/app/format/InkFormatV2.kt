@@ -526,6 +526,11 @@ class InkTileStore(
         val wal = walFile(k)
         val target = tileFile(k)
         try {
+            val available = wal.parentFile?.usableSpace ?: Long.MAX_VALUE
+            val required = estimateBytes(bmp) + 16L * 1024 * 1024
+            if (available < required) {
+                throw InkFormatException("Not enough free storage to commit this tile safely. Free space and try again.")
+            }
             FileOutputStream(wal).use { fos ->
                 val out = BufferedOutputStream(fos, 64 * 1024)
                 encode(out, bmp)
