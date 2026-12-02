@@ -227,7 +227,6 @@ private class RasterEngineHost(internal val context: Context) {
                 autosaveStatus.value = AutosaveStatus.Unsaved
                 scheduleAutosave()
             }
-            refreshRecoverable()
         }
     }
 
@@ -263,7 +262,6 @@ private class RasterEngineHost(internal val context: Context) {
                 autosaveStatus.value = AutosaveStatus.Unsaved
                 scheduleAutosave()
             }
-            refreshRecoverable()
         }
     }
 
@@ -386,7 +384,7 @@ private class RasterEngineHost(internal val context: Context) {
                     runCatching {
                         val doc = InkCodecV2.openWorkDir(dir)
                         val meta = doc.manifest.document
-                        val modified = dir.walkTopDown().filter { it.isFile }.maxOfOrNull { it.lastModified() } ?: dir.lastModified()
+                        val modified = File(dir, "manifest.json").lastModified().takeIf { it > 0L } ?: dir.lastModified()
                         doc.close()
                         RecoveryEntry(dir.name, meta.name, modified, meta.width, meta.height)
                     }.getOrNull()
