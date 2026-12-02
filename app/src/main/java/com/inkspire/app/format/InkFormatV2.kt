@@ -1081,7 +1081,7 @@ class InkDocumentV2(
             return layersById[dup.id] ?: dup
         } catch (error: Throwable) {
             tileStores.remove(dup.id)?.close()
-            File(targetDir).deleteRecursively()
+            targetDir.deleteRecursively()
             deleteLayer(dup.id)
             throw error
         }
