@@ -189,6 +189,38 @@ class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: I
 
     fun snapshot(): Bitmap = makeComposite()
 
+    /** Render one document-space tile for streaming export; never allocates the full canvas. */
+    internal fun renderCompositeTile(tileX: Int, tileY: Int, includeBackground: Boolean): Bitmap {
+        require(tileX >= 0 && tileY >= 0)
+        val left = tileX * EngineLimits.TILE_SIZE
+        val top = tileY * EngineLimits.TILE_SIZE
+        require(left < documentWidth && top < documentHeight)
+        val tileWidth = minOf(EngineLimits.TILE_SIZE, documentWidth - left)
+        val tileHeight = minOf(EngineLimits.TILE_SIZE, documentHeight - top)
+        val bitmap = Bitmap.createBitmap(tileWidth, tileHeight, Bitmap.Config.ARGB_8888)
+        val target = NativeCanvas(bitmap)
+        if (includeBackground && documentBackground != "transparent") {
+            val backgroundColor = if (documentBackground == "white") android.graphics.Color.WHITE
+                else android.graphics.Color.parseColor(documentBackground)
+            target.drawColor(backgroundColor)
+        }
+        target.save()
+        target.translate(-left.toFloat(), -top.toFloat())
+        val visible = android.graphics.RectF(
+            left.toFloat(), top.toFloat(),
+            (left + tileWidth).toFloat(), (top + tileHeight).toFloat()
+        )
+        for (layer in layers) {
+            if (!layer.visible || layer.opacity <= 0f) continue
+            applyLayerPaint(layer)
+            layer.tiles.drawTo(target, visible, bitmapPaint)
+        }
+        target.restore()
+        bitmapPaint.alpha = 255
+        bitmapPaint.xfermode = null
+        return bitmap
+    }
+
     fun currentLayerBitmap(): Bitmap = activeLayer.tiles.toBitmap()
 
     fun syncLayersUi() { publishLayers() }
