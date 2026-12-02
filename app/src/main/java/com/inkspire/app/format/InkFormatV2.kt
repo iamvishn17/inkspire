@@ -955,6 +955,43 @@ class InkDocumentV2(
     fun hasTile(layerId: String, x: Int, y: Int): Boolean =
         storeForLayer(layerId)?.hasTile(x, y) ?: false
 
+    fun tileCoordinates(layerId: String): List<Pair<Int, Int>> =
+        storeForLayer(layerId)?.allTileKeys()?.mapNotNull { key ->
+            val parts = key.split('_', limit = 2)
+            if (parts.size != 2) null else {
+                val x = parts[0].toIntOrNull()
+                val y = parts[1].toIntOrNull()
+                if (x == null || y == null || x < 0 || y < 0) null else x to y
+            }
+        } ?: emptyList()
+
+    fun discardTile(layerId: String, x: Int, y: Int) {
+        storeForLayer(layerId)?.discardTile(x, y)
+    }
+
+    /** Replace only the layer metadata; tile payloads remain untouched. */
+    fun syncLayerMetadata(layers: List<InkLayerMeta>, selectedLayerId: String?) {
+        val next = layers.toList()
+        val nextIds = next.map { it.id }.toSet()
+        require(nextIds.size == next.size) { "Duplicate layer IDs" }
+        val removed = layersById.keys.filterNot { it in nextIds }
+        removed.forEach { id ->
+            tileStores.remove(id)?.close()
+            File(workDir, "layers/$id").deleteRecursively()
+            layersById.remove(id)
+        }
+        next.filter { it.type != "group" }.forEach { layer ->
+            val directory = File(workDir, "layers/${layer.id}")
+            check(directory.exists() || directory.mkdirs()) { "Cannot create layer tile directory." }
+        }
+        layersById.clear()
+        next.forEach { layersById[it.id] = it }
+        val updated = manifest.copy(layers = next, selectedLayerId = selectedLayerId)
+        updated.validate()
+        manifest = updated
+        notifyChange()
+    }
+
     /**
      * Enumerate tile coordinates that intersect a viewport rectangle in canvas
      * pixel space. The rendering path should use this — never allocate a
@@ -1178,6 +1215,13 @@ object InkCodecV2 {
     private const val MAX_MANIFEST_BYTES = 4L * 1024L * 1024L
     private const val MAX_THUMBNAIL_BYTES = 16L * 1024L * 1024L
 
+
+    fun createFromManifest(rootDir: File, manifest: InkManifest): InkDocumentV2 {
+        manifest.validate()
+        val workDir = File(rootDir, "${manifest.document.id}${InkFormat.WORK_DIR_SUFFIX}")
+        check(workDir.exists() || workDir.mkdirs()) { "Cannot create document working directory." }
+        return InkDocumentV2(manifest, workDir).also { it.saveFull() }
+    }
 
     fun createNew(
         rootDir: File,
