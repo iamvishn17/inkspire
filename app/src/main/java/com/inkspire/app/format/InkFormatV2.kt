@@ -201,8 +201,14 @@ data class InkManifest(
         if (!INK_SAFE_ID.matches(document.id)) throw InkValidationException("Invalid document ID")
         layers.forEach { layer ->
             if (!INK_SAFE_ID.matches(layer.id)) throw InkValidationException("Invalid layer ID")
-            if (layer.parentId != null && layers.none { it.id == layer.parentId && it.type == "group" })
-                throw InkValidationException("Layer parent must be an existing group")
+            if (layer.parentId != null) {
+                val parent = layers.firstOrNull { it.id == layer.parentId && it.type == "group" }
+                    ?: throw InkValidationException("Layer parent must be an existing group")
+                if (parent.children?.contains(layer.id) != true)
+                    throw InkValidationException("Layer parent/child references are inconsistent")
+            }
+            if (layer.children != null && layer.children.toSet().size != layer.children.size)
+                throw InkValidationException("Group contains duplicate child references")
         }
         layers.forEach { layer ->
             if (layer.type != "group" && layer.children != null)
@@ -911,7 +917,7 @@ class InkDocumentV2(
 
     // --- tiles ---------------------------------------------------------------
 
-    fun getTileStore(layerId: String): InkTileStore? = storeForLayer(layerId)
+    internal fun getTileStore(layerId: String): InkTileStore? = storeForLayer(layerId)
 
     fun getTile(layerId: String, x: Int, y: Int): Bitmap? {
         val store = storeForLayer(layerId) ?: return null
