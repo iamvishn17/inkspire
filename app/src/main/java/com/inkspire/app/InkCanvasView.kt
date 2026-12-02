@@ -90,7 +90,7 @@ class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: I
     private val layers = mutableListOf<CanvasLayer>()
     private val undoStack = ArrayDeque<CanvasHistory>()
     private val redoStack = ArrayDeque<CanvasHistory>()
-    private val maxHistoryBytes = 64L * 1024L * 1024L
+    private val maxHistoryBytes = EngineLimits.MAX_HISTORY_BYTES
     private var nextLayerId = 1
     private var selectedLayerId = 1
     private var opacityEditActive = false
@@ -119,6 +119,7 @@ class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: I
         get() = layers.first { it.id == selectedLayerId }
 
     init {
+        InkspireTileStorage.initialize(context)
         layers.add(CanvasLayer(nextLayerId++, "Layer 1", TileBitmapStore(documentWidth, documentHeight)))
         publishLayers()
     }
@@ -164,6 +165,10 @@ class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: I
     }
 
     private fun makeComposite(): Bitmap {
+        val materializedBytes = documentWidth.toLong() * documentHeight.toLong() * 4L
+        require(materializedBytes <= EngineLimits.MAX_MATERIALIZED_BITMAP_BYTES) {
+            "This canvas is too large for a single in-memory export bitmap. Tiled export is required."
+        }
         val result = Bitmap.createBitmap(documentWidth, documentHeight, Bitmap.Config.ARGB_8888)
         val target = NativeCanvas(result)
         if (documentBackground != "transparent") {
