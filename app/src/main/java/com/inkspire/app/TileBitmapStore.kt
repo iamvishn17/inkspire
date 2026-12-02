@@ -475,8 +475,11 @@ internal class TileBitmapStore(
                 if (copy != null && !copy.isRecycled) copy.recycle()
             }
         }
-        changedTileKeys.removeAll(keys.toSet())
         return keys.map { tileX(it) to tileY(it) }
+    }
+
+    internal fun clearExportedTiles(coords: Collection<Pair<Int, Int>>) {
+        coords.forEach { (x, y) -> changedTileKeys.remove(key(x, y)) }
     }
 
     internal fun requeueChangedTiles(coords: Collection<Pair<Int, Int>>) {
