@@ -224,8 +224,10 @@ class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: I
     /** Load a raster-only .ink v2 document without materializing a full canvas bitmap. */
     internal fun loadInkDocument(document: InkDocumentV2): Map<String, Int> {
         val manifest = document.manifest
-        require(manifest.document.width.toLong() * manifest.document.height.toLong() <= EngineLimits.MAX_PIXELS) {
-            "This document exceeds this device engine's current pixel safety limit."
+        val layerPixelCount = manifest.document.width.toLong() *
+            manifest.document.height.toLong() * manifest.layers.size.toLong()
+        require(layerPixelCount <= EngineLimits.MAX_PIXELS) {
+            "This document exceeds this device engine's total layer-pixel budget."
         }
         require(manifest.layers.size <= EngineLimits.MAX_LAYERS) {
             "This document has more layers than the current engine supports."
