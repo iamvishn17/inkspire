@@ -7,6 +7,8 @@ import android.graphics.Path
 import android.graphics.Canvas as NativeCanvas
 import android.view.MotionEvent
 import android.view.View
+import com.inkspire.app.format.InkDocumentV2
+import com.inkspire.app.format.InkLayerMeta
 import kotlin.math.max
 
 data class LayerUiState(
@@ -218,6 +220,84 @@ class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: I
     }
     fun documentSize() = documentWidth to documentHeight
     fun documentBackground() = documentBackground
+
+    /** Load a raster-only .ink v2 document without materializing a full canvas bitmap. */
+    internal fun loadInkDocument(document: InkDocumentV2): Map<String, Int> {
+        val manifest = document.manifest
+        require(manifest.document.width.toLong() * manifest.document.height.toLong() <= EngineLimits.MAX_PIXELS) {
+            "This document exceeds this device engine's current pixel safety limit."
+        }
+        require(manifest.layers.size <= EngineLimits.MAX_LAYERS) {
+            "This document has more layers than the current engine supports."
+        }
+        require(manifest.layers.all { it.type == "raster" && it.mask == null }) {
+            "This document contains groups or masks that the current raster workspace cannot render yet."
+        }
+        val loaded = mutableListOf<CanvasLayer>()
+        val idMap = linkedMapOf<String, Int>()
+        try {
+            manifest.layers.forEachIndexed { index, meta ->
+                val canvasId = index + 1
+                val store = TileBitmapStore(manifest.document.width, manifest.document.height)
+                loaded.add(CanvasLayer(canvasId, meta.name, store, meta.visible, meta.opacity, meta.blendMode, meta.locked))
+                idMap[meta.id] = canvasId
+                document.tileCoordinates(meta.id).forEach { (tx, ty) ->
+                    val source = document.getTile(meta.id, tx, ty)
+                        ?: throw IllegalStateException("A tile in layer '${meta.name}' could not be decoded.")
+                    val copy = source.copy(Bitmap.Config.ARGB_8888, true)
+                        ?: throw IllegalStateException("Not enough memory to load a document tile.")
+                    store.putTile(tx, ty, copy)
+                }
+                store.clearChangedTiles()
+            }
+        } catch (error: Throwable) {
+            loaded.forEach { it.tiles.release() }
+            throw error
+        }
+
+        layers.forEach { it.tiles.release() }
+        layers.clear()
+        layers.addAll(loaded)
+        documentWidth = manifest.document.width
+        documentHeight = manifest.document.height
+        documentBackground = manifest.document.background
+        nextLayerId = loaded.size + 1
+        selectedLayerId = manifest.selectedLayerId?.let { idMap[it] } ?: loaded.last().id
+        clearHistory()
+        zoom = 1f
+        offsetX = 0f
+        offsetY = 0f
+        publishLayers()
+        invalidate()
+        return idMap
+    }
+
+    /**
+     * Copy modified canvas tiles into the durable format store, one tile at a
+     * time. The returned coordinates can be re-queued if the disk commit fails.
+     */
+    internal fun exportChangedTilesTo(
+        document: InkDocumentV2,
+        formatLayerIds: Map<Int, String>
+    ): Map<Int, List<Pair<Int, Int>>> {
+        val committed = linkedMapOf<Int, List<Pair<Int, Int>>>()
+        layers.forEach { layer ->
+            val formatId = formatLayerIds[layer.id]
+                ?: throw IllegalStateException("Layer identity mapping is missing for '${layer.name}'.")
+            val changed = layer.tiles.exportChangedTiles { tx, ty, bitmap ->
+                if (bitmap == null) document.discardTile(formatId, tx, ty)
+                else document.putTile(formatId, tx, ty, bitmap)
+            }
+            committed[layer.id] = changed
+        }
+        return committed
+    }
+
+    internal fun requeueChangedTiles(committed: Map<Int, List<Pair<Int, Int>>>) {
+        layers.forEach { layer ->
+            committed[layer.id]?.let { layer.tiles.requeueChangedTiles(it) }
+        }
+    }
 
 
     private fun publishLayers() {
