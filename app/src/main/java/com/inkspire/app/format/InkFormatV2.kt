@@ -751,15 +751,17 @@ private fun atomicReplace(source: File, target: File) {
     val parent = target.parentFile ?: target.absoluteFile.parentFile
         ?: throw InkFormatException("Target file has no parent directory.")
     val backup = File(parent, target.name + ".previous")
-    if (backup.exists()) check(backup.delete())
     val hadTarget = target.exists()
+    // If a prior process died after moving target to backup, keep that backup
+    // until the new source is safely installed or the old target is restored.
+    if (hadTarget && backup.exists()) check(backup.delete())
     if (hadTarget) check(target.renameTo(backup))
     try {
         check(source.renameTo(target))
         if (backup.exists()) backup.delete()
     } catch (error: Throwable) {
         if (target.exists()) target.delete()
-        if (hadTarget && backup.exists()) backup.renameTo(target)
+        if (backup.exists()) backup.renameTo(target)
         throw error
     }
 }
