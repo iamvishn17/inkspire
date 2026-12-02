@@ -886,33 +886,38 @@ class InkDocumentV2(
     private val listeners = mutableListOf<(InkDocumentV2) -> Unit>()
 
     init {
-        workDir.mkdirs()
-        File(workDir, "layers").mkdirs()
-        initialManifest.layers.forEach { layer ->
-            layersById[layer.id] = layer
-            if (layer.type != "group") {
-                val dir = File(workDir, "layers/${layer.id}")
-                dir.mkdirs()
-                val store = InkTileStore(layer.id, dir, initialManifest.rendering.tileCodec)
-                store.recoverFromCrash()
-                tileStores[layer.id] = store
-            }
+        initialManifest.validate()
+        check(workDir.exists() || workDir.mkdirs()) { "Cannot create document working directory." }
+        check(File(workDir, "layers").exists() || File(workDir, "layers").mkdirs()) {
+            "Cannot create document layers directory."
+        }
+        initialManifest.layers.forEach { layer -> layersById[layer.id] = layer }
+    }
+
+    /** Lazily open layer stores so large documents do not allocate thousands of caches. */
+    private fun storeForLayer(layerId: String): InkTileStore? {
+        val layer = layersById[layerId] ?: return null
+        if (layer.type == "group") return null
+        return tileStores.getOrPut(layerId) {
+            val directory = File(workDir, "layers/$layerId")
+            check(directory.exists() || directory.mkdirs()) { "Cannot create layer tile directory." }
+            InkTileStore(layerId, directory, manifest.rendering.tileCodec).also { it.recoverFromCrash() }
         }
     }
 
     // --- tiles ---------------------------------------------------------------
 
-    fun getTileStore(layerId: String): InkTileStore? = tileStores[layerId]
+    fun getTileStore(layerId: String): InkTileStore? = storeForLayer(layerId)
 
     fun getTile(layerId: String, x: Int, y: Int): Bitmap? {
-        val store = tileStores[layerId] ?: return null
+        val store = storeForLayer(layerId) ?: return null
         val bitmap = store.getTile(x, y)
         trimGlobalTileCache(layerId, "${x}_$y")
         return bitmap
     }
 
     fun putTile(layerId: String, x: Int, y: Int, bmp: Bitmap) {
-        val store = tileStores[layerId] ?: return
+        val store = storeForLayer(layerId) ?: return
         store.putTile(x, y, bmp)
         trimGlobalTileCache(layerId, "${x}_$y")
         notifyChange()
@@ -936,7 +941,7 @@ class InkDocumentV2(
     }
 
     fun hasTile(layerId: String, x: Int, y: Int): Boolean =
-        tileStores[layerId]?.hasTile(x, y) ?: false
+        storeForLayer(layerId)?.hasTile(x, y) ?: false
 
     /**
      * Enumerate tile coordinates that intersect a viewport rectangle in canvas
@@ -1046,7 +1051,7 @@ class InkDocumentV2(
         val src = layersById[layerId] ?: throw InkValidationException("Layer not found")
         if (src.type == "group")
             throw InkValidationException("Group duplication is not supported by this engine yet")
-        val sourceStore = tileStores[layerId] ?: throw InkValidationException("Source layer storage is unavailable")
+        val sourceStore = storeForLayer(layerId) ?: throw InkValidationException("Source layer storage is unavailable")
         sourceStore.flushAll()
         val dup = addLayer("${src.name} copy", src.parentId, aboveLayerId = layerId)
         val emptyStore = tileStores.remove(dup.id) ?: throw InkValidationException("Duplicate layer storage is unavailable")
