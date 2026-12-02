@@ -58,7 +58,7 @@ internal class TileBitmapStore(
     }
 
     private fun key(x: Int, y: Int): Long = (y.toLong() shl 32) or (x.toLong() and 0xffffffffL)
-    private fun markChanged(tileKey: Long) { markChanged(tileKey) }
+    private fun markChanged(tileKey: Long) { changedTileKeys.add(tileKey) }
     private fun tileX(key: Long): Int = (key and 0xffffffffL).toInt()
     private fun tileY(key: Long): Int = (key ushr 32).toInt()
     private fun left(x: Int) = x * tileSize
@@ -221,7 +221,7 @@ internal class TileBitmapStore(
         values.forEach { (k, bitmap) ->
             tiles.remove(k)?.let { if (!it.isRecycled) it.recycle() }
             diskTileKeys.remove(k); diskBacking.remove(k)
-            changedTileKeys.add(k)
+            markChanged(k)
             if (bitmap != null && !bitmap.isRecycled) {
                 tiles[k] = bitmap.copy(Bitmap.Config.ARGB_8888, false)
                 trimResidentTiles(k)
