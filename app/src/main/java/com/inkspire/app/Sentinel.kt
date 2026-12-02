@@ -127,7 +127,7 @@ object Sentinel {
                 appendLine("exported_at_ms=" + System.currentTimeMillis())
                 appendLine("app_id=" + context.packageName)
                 appendLine("app_version=" + (packageInfo.versionName ?: "unknown"))
-                appendLine("version_code=" + packageInfo.longVersionCode)
+                appendLine("version_code=" + packageInfo.versionCode)
                 appendLine("android_release=" + Build.VERSION.RELEASE)
                 appendLine("android_sdk=" + Build.VERSION.SDK_INT)
                 appendLine("manufacturer=" + Build.MANUFACTURER)
