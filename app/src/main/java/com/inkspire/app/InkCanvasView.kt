@@ -350,6 +350,7 @@ class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: I
     }
 
     fun addLayer() {
+        if (layers.size >= EngineLimits.MAX_LAYERS) return
         if (documentWidth.toLong() * documentHeight.toLong() * (layers.size + 1L) > EngineLimits.MAX_PIXELS) return
         saveHistoryState()
         val layer = CanvasLayer(nextLayerId++, "Layer ${nextLayerId - 1}", TileBitmapStore(documentWidth, documentHeight))
@@ -361,6 +362,7 @@ class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: I
     }
 
     fun duplicateLayer() {
+        if (layers.size >= EngineLimits.MAX_LAYERS) return
         if (documentWidth.toLong() * documentHeight.toLong() * (layers.size + 1L) > EngineLimits.MAX_PIXELS) return
         saveHistoryState()
         val source = activeLayer
@@ -498,7 +500,9 @@ class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: I
     }
 
     fun mergeBitmap(source: Bitmap) {
-        if (documentWidth.toLong() * documentHeight.toLong() * (layers.size + 1L) > EngineLimits.MAX_PIXELS) {
+        if (layers.size >= EngineLimits.MAX_LAYERS ||
+            documentWidth.toLong() * documentHeight.toLong() * (layers.size + 1L) > EngineLimits.MAX_PIXELS
+        ) {
             if (!source.isRecycled) source.recycle()
             return
         }
