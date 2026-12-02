@@ -62,7 +62,7 @@ internal class DiskTileBacking(private val file: File) {
             "Could not encode a tile for local swap."
         }
         val payload = output.toByteArray()
-        val crc = CRC32().apply { update(payload) }.value
+        val crc = CRC32().apply { update(payload, 0, payload.size) }.value
         val previous = records[key]
         val projected = handle.length() + payload.size + HEADER_BYTES
         if (projected > MAX_FILE_BYTES) compact()
