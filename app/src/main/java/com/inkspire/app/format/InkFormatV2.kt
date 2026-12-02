@@ -974,21 +974,20 @@ class InkDocumentV2(
         val next = layers.toList()
         val nextIds = next.map { it.id }.toSet()
         require(nextIds.size == next.size) { "Duplicate layer IDs" }
+        val updated = manifest.copy(layers = next, selectedLayerId = selectedLayerId)
+        updated.validate()
+        next.filter { it.type != "group" }.forEach { layer ->
+            val directory = File(workDir, "layers/${layer.id}")
+            check(directory.exists() || directory.mkdirs()) { "Cannot create layer tile directory." }
+        }
         val removed = layersById.keys.filterNot { it in nextIds }
         removed.forEach { id ->
             // Keep old layer bytes until the new manifest is durably committed.
             // A crash before the checkpoint must still be able to open the old document.
             tileStores.remove(id)?.close()
-            layersById.remove(id)
-        }
-        next.filter { it.type != "group" }.forEach { layer ->
-            val directory = File(workDir, "layers/${layer.id}")
-            check(directory.exists() || directory.mkdirs()) { "Cannot create layer tile directory." }
         }
         layersById.clear()
         next.forEach { layersById[it.id] = it }
-        val updated = manifest.copy(layers = next, selectedLayerId = selectedLayerId)
-        updated.validate()
         manifest = updated
         notifyChange()
     }
