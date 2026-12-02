@@ -188,7 +188,7 @@ private class RasterEngineHost(internal val context: Context) {
         if (existing != null) {
             existing.updateDocumentMeta(
                 existing.manifest.document.copy(
-                    name = current.value.name,
+                    name = current.value.name.trim().take(InkFormat.MAX_LAYER_NAME).ifBlank { "Untitled" },
                     width = view.documentSize().first,
                     height = view.documentSize().second,
                     unit = current.value.unit,
@@ -379,7 +379,7 @@ private class RasterEngineHost(internal val context: Context) {
             view.replaceBitmap(bitmap)
             val size = view.documentSize()
             current.value = current.value.copy(
-                name = queryDisplayName(uri) ?: current.value.name,
+                name = (queryDisplayName(uri) ?: current.value.name).take(InkFormat.MAX_LAYER_NAME),
                 width = size.first,
                 height = size.second
             )
