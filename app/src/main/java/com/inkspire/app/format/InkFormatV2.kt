@@ -110,7 +110,6 @@ object InkFormat {
         "sparse-tiles",
         "stable-layer-ids",
         "layer-groups",
-        "masks",
         "incremental-save",
         "blend-modes-v1"
     )
