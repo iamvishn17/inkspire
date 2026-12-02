@@ -47,6 +47,8 @@ internal class TileBitmapStore(
     private val tiles = LinkedHashMap<Long, Bitmap>(16, 0.75f, true)
     private val diskBacking = DiskTileBacking(InkspireTileStorage.newStoreFile())
     private val diskTileKeys = LinkedHashSet<Long>()
+    /** Tile coordinates modified since the last durable .ink checkpoint. */
+    private val changedTileKeys = LinkedHashSet<Long>()
     private val maxResidentTiles = EngineLimits.MAX_RESIDENT_TILES_PER_STORE
 
     init {
@@ -124,6 +126,7 @@ internal class TileBitmapStore(
         val expectedHeight = min(tileSize.toLong(), height.toLong() - tileTop).toInt()
         require(bitmap.width == expectedWidth && bitmap.height == expectedHeight)
         val k = key(tileX, tileY)
+        changedTileKeys.add(k)
         tiles.remove(k)?.let { if (!it.isRecycled) it.recycle() }
         diskTileKeys.remove(k); diskBacking.remove(k)
         if (hasVisiblePixels(bitmap)) {
@@ -184,6 +187,7 @@ internal class TileBitmapStore(
             if (current != null && edit.mayErase && isTransparent(current)) {
                 tiles.remove(k)
                 diskTileKeys.remove(k); diskBacking.remove(k)
+                changedTileKeys.add(k)
                 current.recycle()
             }
             val afterCopy = tileAt(k)?.copy(Bitmap.Config.ARGB_8888, false)
@@ -216,6 +220,7 @@ internal class TileBitmapStore(
         values.forEach { (k, bitmap) ->
             tiles.remove(k)?.let { if (!it.isRecycled) it.recycle() }
             diskTileKeys.remove(k); diskBacking.remove(k)
+            changedTileKeys.add(k)
             if (bitmap != null && !bitmap.isRecycled) {
                 tiles[k] = bitmap.copy(Bitmap.Config.ARGB_8888, false)
                 trimResidentTiles(k)
@@ -245,6 +250,7 @@ internal class TileBitmapStore(
             if (edit != null) captureBefore(edit, tileKey)
             val tile = obtain(tx, ty, true) ?: continue
             if (diskTileKeys.remove(tileKey)) diskBacking.remove(tileKey)
+            changedTileKeys.add(tileKey)
             val canvas = Canvas(tile)
             canvas.save()
             canvas.clipRect(0f, 0f, tile.width.toFloat(), tile.height.toFloat())
@@ -280,15 +286,16 @@ internal class TileBitmapStore(
             if (isTransparent(tile)) {
                 tiles.remove(key)
                 diskTileKeys.remove(key); diskBacking.remove(key)
+                changedTileKeys.add(key)
                 if (!tile.isRecycled) tile.recycle()
             }
         }
     }
 
     fun clear(edit: TileEditTransaction? = null) {
-        if (edit != null) {
-            (tiles.keys + diskTileKeys).distinct().forEach { captureBefore(edit, it) }
-        }
+        val existing = (tiles.keys + diskTileKeys).distinct()
+        if (edit != null) existing.forEach { captureBefore(edit, it) }
+        changedTileKeys.addAll(existing)
         clearTileContents()
     }
 
@@ -306,6 +313,7 @@ internal class TileBitmapStore(
             val k = key(x, y)
             if (edit != null) captureBefore(edit, k)
             obtain(x, y, true)?.eraseColor(color)
+            changedTileKeys.add(k)
         }
     }
 
@@ -333,6 +341,7 @@ internal class TileBitmapStore(
             canvas.translate(-left(tx).toFloat(), -top(ty).toFloat())
             canvas.drawBitmap(source, null, destination, paint)
             canvas.restore()
+            changedTileKeys.add(key(tx, ty))
         }
     }
 
@@ -434,10 +443,23 @@ internal class TileBitmapStore(
         return result
     }
 
+    /** Snapshot changed tiles one at a time; null denotes a tile deletion. */
+    internal fun forEachChangedTile(block: (tileX: Int, tileY: Int, bitmapCopy: Bitmap?) -> Unit) {
+        val keys = changedTileKeys.toList()
+        keys.forEach { k ->
+            val tile = tileAt(k)
+            val copy = tile?.copy(Bitmap.Config.ARGB_8888, false)
+            block(tileX(k), tileY(k), copy)
+        }
+    }
+
+    internal fun clearChangedTiles() { changedTileKeys.clear() }
+
     fun release() {
         tiles.values.forEach { if (!it.isRecycled) it.recycle() }
         tiles.clear()
         diskTileKeys.clear()
+        changedTileKeys.clear()
         diskBacking.closeAndDelete()
     }
 
