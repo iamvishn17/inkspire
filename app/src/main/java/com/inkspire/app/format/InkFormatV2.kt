@@ -742,7 +742,9 @@ private fun atomicReplace(source: File, target: File) {
         Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         return
     } catch (_: Exception) { }
-    val backup = File(target.parentFile, target.name + ".previous")
+    val parent = target.parentFile ?: target.absoluteFile.parentFile
+        ?: throw InkFormatException("Target file has no parent directory.")
+    val backup = File(parent, target.name + ".previous")
     if (backup.exists()) check(backup.delete())
     val hadTarget = target.exists()
     if (hadTarget) check(target.renameTo(backup))
@@ -856,7 +858,9 @@ private object InkManifestJournal {
     }
 
     private fun compact(file: File, sequence: Long, payload: ByteArray, crc: Long) {
-        val temp = File(file.parentFile, file.name + ".compact")
+        val parent = file.parentFile ?: file.absoluteFile.parentFile
+            ?: throw InkFormatException("Journal file has no parent directory.")
+        val temp = File(parent, file.name + ".compact")
         java.io.RandomAccessFile(temp, "rw").use { raf ->
             raf.setLength(0L)
             raf.writeInt(MAGIC)
