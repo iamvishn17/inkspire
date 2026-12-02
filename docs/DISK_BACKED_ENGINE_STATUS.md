@@ -60,7 +60,7 @@ The initial hardening pass made these changes:
 - ZIP import now uses a staging directory, rejects duplicate/unsafe/unknown entries, bounds manifest/thumbnail/tile and total uncompressed sizes, validates the manifest, and checks tile-layer membership. It still needs automated malformed-archive and interrupted-import tests.
 - A versioned CRC-checked manifest journal now records metadata checkpoints and replays the latest valid checkpoint on open. Tile WAL replay and manifest journaling are separate transactions; end-to-end crash-point tests are still required.
 - The format is not yet connected to the active canvas, layer controller, autosave controller, or Save/Open UI.
-- The format's own LRU is per layer store; it is not the global RAM manager required for the 2 GB process target.
+- The format's own LRU is per layer store; it is not the global RAM manager required for the 2 GB process target. The raster engine's per-layer resident tile cap has now been lowered from 12 to 4; with the current 64-layer ceiling, this bounds decoded tile-cache residency to at most 256 MiB, excluding transient operations and other memory pools.
 - Persistent tile-revision undo/redo, global memory accounting, tiled image export, and automated tests remain outstanding.
 - No APK/package build is being produced. The branch workflow runs gradle :app:compileDebugKotlin only.
 
@@ -70,3 +70,5 @@ The initial hardening pass made these changes:
 - Added an append-only manifest journal with magic/version/sequence/length/CRC fields. It syncs each checkpoint, truncates a corrupt/torn tail on recovery, restores the newest valid manifest, and compacts after the journal grows beyond its threshold.
 - Archive import now stages extraction before replacing the target working directory, rejects duplicate entries and unsafe or unsupported paths, and enforces per-entry and total uncompressed size limits.
 - The format module is still not connected to the active raster engine. No user-facing save/open/autosave behavior has changed yet.
+
+- EngineLimits now defines the aggregate decoded tile-cache ceiling implied by 4 resident 512px ARGB tiles per layer across at most 64 layers. This is a cache bound, not a guarantee for total Android process RSS.
