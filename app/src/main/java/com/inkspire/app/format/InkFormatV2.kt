@@ -719,6 +719,121 @@ private fun atomicReplace(source: File, target: File) {
     }
 }
 
+/**
+ * Append-only manifest journal. Tile payloads are committed separately by
+ * each layer's WAL; this journal makes document metadata recoverable if the
+ * process dies between recording a new manifest and replacing manifest.json.
+ */
+private object InkManifestJournal {
+    private const val MAGIC = 0x494E4B4A
+    private const val VERSION = 1
+    private const val HEADER_BYTES = 28L
+    private const val MAX_RECORD_BYTES = 4L * 1024L * 1024L
+    private const val COMPACT_AT_BYTES = 8L * 1024L * 1024L
+
+    private fun journalFile(workDir: File) = File(workDir, "journal/manifest.wal")
+
+    fun append(workDir: File, json: String) {
+        val payload = json.toByteArray(Charsets.UTF_8)
+        require(payload.size.toLong() in 1..MAX_RECORD_BYTES) { "Manifest exceeds journal record limit." }
+        val file = journalFile(workDir)
+        check(file.parentFile?.exists() == true || file.parentFile?.mkdirs() == true) {
+            "Cannot create manifest journal directory."
+        }
+        val sequence = latestSequence(file) + 1L
+        val crc = java.util.zip.CRC32().apply { update(payload, 0, payload.size) }.value
+        java.io.RandomAccessFile(file, "rw").use { raf ->
+            raf.seek(raf.length())
+            raf.writeInt(MAGIC)
+            raf.writeInt(VERSION)
+            raf.writeLong(sequence)
+            raf.writeInt(payload.size)
+            raf.writeLong(crc)
+            raf.write(payload)
+            raf.fd.sync()
+        }
+        if (file.length() > COMPACT_AT_BYTES) compact(file, sequence, payload, crc)
+    }
+
+    fun recover(workDir: File) {
+        val file = journalFile(workDir)
+        if (!file.exists()) return
+        var latestSequence = -1L
+        var latestPayload: ByteArray? = null
+        java.io.RandomAccessFile(file, "rw").use { raf ->
+            var validEnd = 0L
+            while (raf.filePointer < raf.length()) {
+                val start = raf.filePointer
+                if (raf.length() - start < HEADER_BYTES) break
+                val magic = raf.readInt()
+                val version = raf.readInt()
+                val sequence = raf.readLong()
+                val length = raf.readInt()
+                val expectedCrc = raf.readLong()
+                if (magic != MAGIC || version != VERSION || length !in 1..MAX_RECORD_BYTES.toInt()) break
+                if (raf.length() - raf.filePointer < length) break
+                val payload = ByteArray(length)
+                raf.readFully(payload)
+                val actualCrc = java.util.zip.CRC32().apply { update(payload, 0, payload.size) }.value
+                if (actualCrc != expectedCrc) break
+                validEnd = raf.filePointer
+                if (sequence > latestSequence) {
+                    latestSequence = sequence
+                    latestPayload = payload
+                }
+            }
+            if (validEnd < raf.length()) {
+                raf.setLength(validEnd)
+                raf.fd.sync()
+            }
+        }
+        val payload = latestPayload ?: return
+        val temp = File(workDir, "manifest.json.recovered")
+        FileOutputStream(temp).use { output ->
+            output.write(payload)
+            output.fd.sync()
+        }
+        atomicReplace(temp, File(workDir, "manifest.json"))
+    }
+
+    private fun latestSequence(file: File): Long {
+        if (!file.exists()) return 0L
+        var latest = 0L
+        java.io.RandomAccessFile(file, "r").use { raf ->
+            while (raf.filePointer + HEADER_BYTES <= raf.length()) {
+                val magic = raf.readInt()
+                val version = raf.readInt()
+                val sequence = raf.readLong()
+                val length = raf.readInt()
+                val crc = raf.readLong()
+                if (magic != MAGIC || version != VERSION || length !in 1..MAX_RECORD_BYTES.toInt()) break
+                if (raf.length() - raf.filePointer < length) break
+                val payload = ByteArray(length)
+                raf.readFully(payload)
+                val actual = java.util.zip.CRC32().apply { update(payload, 0, payload.size) }.value
+                if (actual != crc) break
+                latest = maxOf(latest, sequence)
+            }
+        }
+        return latest
+    }
+
+    private fun compact(file: File, sequence: Long, payload: ByteArray, crc: Long) {
+        val temp = File(file.parentFile, file.name + ".compact")
+        java.io.RandomAccessFile(temp, "rw").use { raf ->
+            raf.setLength(0L)
+            raf.writeInt(MAGIC)
+            raf.writeInt(VERSION)
+            raf.writeLong(sequence)
+            raf.writeInt(payload.size)
+            raf.writeLong(crc)
+            raf.write(payload)
+            raf.fd.sync()
+        }
+        atomicReplace(temp, file)
+    }
+}
+
 // DOCUMENT — manifest + per-layer tile stores + layer operations
 // ============================================================================
 
@@ -902,6 +1017,7 @@ class InkDocumentV2(
 
     private fun writeManifest() {
         val json = InkManifestCodec.toJson(manifest)
+        InkManifestJournal.append(workDir, json)
         val target = File(workDir, "manifest.json")
         val temp = File(workDir, "manifest.json.tmp")
         try {
@@ -954,6 +1070,7 @@ object InkCodecV2 {
     }
 
     fun openWorkDir(workDir: File): InkDocumentV2 {
+        InkManifestJournal.recover(workDir)
         val manifestFile = File(workDir, "manifest.json")
         if (!manifestFile.exists())
             throw InkFormatException("Not a valid .inkwork directory: manifest.json missing")
