@@ -1,8 +1,8 @@
-name: Build Inkspire 0.0.7 debug APK
+name: Build Inkspire 0.0.7.5 debug APK
 
 on:
   push:
-    branches: [ "disk-backed-engine" ]
+    branches: [ "disk-backed-engine", "sentinel-0.0.7.5" ]
   workflow_dispatch:
 
 jobs:
@@ -27,10 +27,10 @@ jobs:
       - name: Generate APK checksum
         run: sha256sum app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/app-debug.apk.sha256
 
-      - name: Upload Inkspire 0.0.7 APK
+      - name: Upload Inkspire 0.0.7.5 APK
         uses: actions/upload-artifact@v4
         with:
-          name: Inkspire-0.0.7-debug
+          name: Inkspire-0.0.7.5-debug
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/debug/app-debug.apk.sha256
