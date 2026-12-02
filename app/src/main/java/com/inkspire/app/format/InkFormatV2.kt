@@ -976,8 +976,9 @@ class InkDocumentV2(
         require(nextIds.size == next.size) { "Duplicate layer IDs" }
         val removed = layersById.keys.filterNot { it in nextIds }
         removed.forEach { id ->
+            // Keep old layer bytes until the new manifest is durably committed.
+            // A crash before the checkpoint must still be able to open the old document.
             tileStores.remove(id)?.close()
-            File(workDir, "layers/$id").deleteRecursively()
             layersById.remove(id)
         }
         next.filter { it.type != "group" }.forEach { layer ->
@@ -1088,8 +1089,8 @@ class InkDocumentV2(
         val layer = layersById[layerId] ?: return
         layer.children?.forEach { deleteLayer(it) }
 
+        // The directory is reclaimed only after the manifest checkpoint commits.
         tileStores.remove(layerId)?.close()
-        File(workDir, "layers/$layerId").deleteRecursively()
         layersById.remove(layerId)
 
         val newList = manifest.layers.filter { it.id != layerId }.map { l ->
@@ -1179,12 +1180,14 @@ class InkDocumentV2(
     fun saveIncremental() {
         tileStores.values.forEach { it.flushDirty() }
         writeManifest()
+        cleanupOrphanLayerDirectories()
     }
 
     /** Flush every cached tile. Used before export or on explicit Save. */
     fun saveFull() {
         tileStores.values.forEach { it.flushAll() }
         writeManifest()
+        cleanupOrphanLayerDirectories()
     }
 
     private fun writeManifest() {
@@ -1201,6 +1204,12 @@ class InkDocumentV2(
         } catch (error: Exception) {
             throw InkFormatException("Could not commit document manifest", error)
         }
+    }
+
+    /** Reclaim directories only after a committed manifest no longer references them. */
+    internal fun cleanupOrphanLayerDirectories() {
+        val root = File(workDir, "layers")
+        root.listFiles()?.filter { it.isDirectory && it.name !in layersById }?.forEach { it.deleteRecursively() }
     }
 
     fun close() {
@@ -1256,7 +1265,7 @@ object InkCodecV2 {
         val manifest = InkManifestCodec.parse(manifestFile.readText())
         manifest.validate()
         InkCrashRecovery.recoverWorkDir(workDir)
-        return InkDocumentV2(manifest, workDir)
+        return InkDocumentV2(manifest, workDir).also { it.cleanupOrphanLayerDirectories() }
     }
 
     /** Pack a working document into a portable .ink ZIP. Crash-safe: temp then atomic move. */
