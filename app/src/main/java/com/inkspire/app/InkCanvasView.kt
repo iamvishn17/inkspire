@@ -308,6 +308,7 @@ class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: I
         offsetY = 0f
         publishLayers()
         invalidate()
+        post { fitToScreen() }
         return idMap
     }
 
