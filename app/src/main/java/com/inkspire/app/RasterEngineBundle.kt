@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -612,7 +613,7 @@ private class RasterImportExportController(
                     output.use { TiledPngExporter.encode(staged, it) }
                 }
             } finally {
-                withContext(Dispatchers.IO) { TiledPngExporter.discard(staged) }
+                withContext(NonCancellable + Dispatchers.IO) { TiledPngExporter.discard(staged) }
             }
         }
     }
