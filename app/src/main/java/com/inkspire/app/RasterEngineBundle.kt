@@ -585,7 +585,7 @@ private class RasterDocumentController(private val host: RasterEngineHost) : Doc
             parsed, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null
         )?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
         val mime = host.context.contentResolver.getType(parsed)
-        if (name?.endsWith(".ink", ignoreCase = true) == true || mime == "application/x-inkspire") {
+        if (name?.endsWith(".ink", ignoreCase = true) == true || mime == "application/x-inkspire" || mime == "application/zip") {
             host.openProject(uri)
         } else {
             host.openImage(uri)
