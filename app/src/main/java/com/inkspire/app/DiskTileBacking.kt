@@ -21,12 +21,11 @@ internal object InkspireTileStorage {
         val root = File(context.applicationContext.filesDir, "inkspire/swap")
         check(root.exists() || root.mkdirs()) { "Cannot create Inkspire's private tile storage." }
 
-        // Orphaned swap sessions cannot be used after process death. Keep recent
-        // sessions briefly for diagnostics, then reclaim old files automatically.
-        val cutoff = System.currentTimeMillis() - 7L * 24L * 60L * 60L * 1000L
-        root.listFiles()?.filter { it.isDirectory && it.lastModified() < cutoff }?.forEach {
-            it.deleteRecursively()
-        }
+        // Swap sessions are process-scoped and deliberately not recovery data.
+        // Any prior session belongs to a dead process and can be reclaimed now.
+        root.listFiles()
+            ?.filter { it.isDirectory && it.name.startsWith("session-") }
+            ?.forEach { it.deleteRecursively() }
 
         val session = File(root, "session-${UUID.randomUUID()}")
         check(session.mkdirs()) { "Cannot create Inkspire's tile swap session." }
@@ -168,8 +167,15 @@ internal class DiskTileBacking(private val file: File) {
             output.fd.sync()
         }
         handle.close()
-        check(temporary.renameTo(file)) { "Could not compact Inkspire's local tile swap." }
-        handle = java.io.RandomAccessFile(file, "rw")
+        try {
+            check(temporary.renameTo(file)) { "Could not compact Inkspire's local tile swap." }
+            handle = java.io.RandomAccessFile(file, "rw")
+        } catch (error: Throwable) {
+            // Preserve access to the old backing file if replacement fails.
+            handle = java.io.RandomAccessFile(file, "rw")
+            runCatching { temporary.delete() }
+            throw error
+        }
         records.clear()
         records.putAll(newRecords)
         staleBytes = 0L
