@@ -99,8 +99,28 @@ internal class DiskTileBacking(private val file: File) {
         handle.readFully(payload)
         val actualCrc = CRC32().apply { update(payload, 0, payload.size) }.value
         check(actualCrc == expectedCrc) { "Inkspire tile swap checksum failed." }
-        return android.graphics.BitmapFactory.decodeByteArray(payload, 0, payload.size)
-            ?: error("Inkspire could not decode a tile from local swap.")
+        val options = android.graphics.BitmapFactory.Options().apply {
+            inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+            inMutable = true
+            inScaled = false
+        }
+        val decoded = android.graphics.BitmapFactory.decodeByteArray(
+            payload, 0, payload.size, options
+        ) ?: error("Inkspire could not decode a tile from local swap.")
+
+        // Drawing tiles must always be mutable: drawPath() creates a Canvas(tile).
+        // Keep a defensive fallback because decoder implementations may not honour
+        // mutability for every encoded/configuration combination.
+        if (decoded.isMutable) {
+            decoded
+        } else {
+            try {
+                decoded.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
+                    ?: error("Inkspire could not create a mutable tile from local swap.")
+            } finally {
+                if (!decoded.isRecycled) decoded.recycle()
+            }
+        }
     }
 
     @Synchronized
