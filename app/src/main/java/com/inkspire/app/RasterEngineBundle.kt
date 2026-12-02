@@ -560,6 +560,10 @@ private class RasterDocumentController(private val host: RasterEngineHost) : Doc
         host.setActiveSaveTarget(uri)
     }
 
+    override suspend fun saveCopy(uri: String): Result<Unit> = runCatching {
+        host.saveToUri(uri)
+    }
+
     override suspend fun revert(): Result<Unit> = runCatching { host.revertToExternalSave() }
     override fun close() { host.scheduleAutosave() }
 }
