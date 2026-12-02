@@ -1094,14 +1094,20 @@ fun WorkspaceScreen(engine: EngineBundle, onExit: () -> Unit) {
 
     val openImage = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
-            val result = engine.io.importAsNewDocument(uri.toString())
-            toast(result.exceptionOrNull()?.message ?: "Image opened")
+            val result = engine.document.open(uri.toString())
+            toast(result.exceptionOrNull()?.message ?: "Document opened")
         }
     }
     val importLayer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             val result = engine.io.importAsLayer(uri.toString())
             toast(result.exceptionOrNull()?.message ?: "Image imported as layer")
+        }
+    }
+    val saveInk = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) scope.launch {
+            val result = engine.document.saveAs(uri.toString())
+            toast(result.exceptionOrNull()?.message ?: "Inkspire project saved")
         }
     }
     val exportPng = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
@@ -1113,9 +1119,23 @@ fun WorkspaceScreen(engine: EngineBundle, onExit: () -> Unit) {
 
     val menuActions = remember {
         WorkspaceMenuActions(
-            onNew = { notImplemented() }, onOpen = { openImage.launch(arrayOf("image/*")) },
-            onSave = { exportPng.launch("Inkspire.png") }, onSaveAs = { exportPng.launch("Inkspire.png") }, onSaveCopy = { exportPng.launch("Inkspire copy.png") },
-            onRevert = { notImplemented() }, onClose = onExit,
+            onNew = { notImplemented() },
+            onOpen = { openImage.launch(arrayOf("image/*", "application/zip", "application/octet-stream")) },
+            onSave = {
+                scope.launch {
+                    val result = engine.document.save()
+                    toast(result.exceptionOrNull()?.message ?: "Project saved to Inkspire storage")
+                }
+            },
+            onSaveAs = { saveInk.launch("Inkspire.ink") },
+            onSaveCopy = { saveInk.launch("Inkspire copy.ink") },
+            onRevert = {
+                scope.launch {
+                    val result = engine.document.revert()
+                    toast(result.exceptionOrNull()?.message ?: "Reverted to saved project")
+                }
+            },
+            onClose = onExit,
             onImport = { importLayer.launch(arrayOf("image/*")) }, onExport = { exportPng.launch("Inkspire.png") },
             onUndo = { engine.history.undo() }, onRedo = { engine.history.redo() },
             onFill = { engine.drawing.fillCanvas(ui.brush.color); toast("Fill applied") },
