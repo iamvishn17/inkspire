@@ -476,6 +476,9 @@ fun HomeScreen(onOpenWorkspace: (DocumentInfo?) -> Unit) {
     val recents = remember { sampleRecents() }
     var showNewDoc by remember { mutableStateOf(false) }
     var showPreferences by remember { mutableStateOf(false) }
+    var showProfile by remember { mutableStateOf(false) }
+    var showSentinel by remember { mutableStateOf(false) }
+    var showCrashLogs by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize().background(c.bg)) {
         Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp)) {
@@ -486,7 +489,7 @@ fun HomeScreen(onOpenWorkspace: (DocumentInfo?) -> Unit) {
                 }
                 Box(
                     Modifier.size(40.dp).background(c.surfaceVar, CircleShape).border(1.dp, c.outline, CircleShape)
-                        .clickable { showPreferences = true },
+                        .clickable { showProfile = true },
                     contentAlignment = Alignment.Center
                 ) { Icon(Icons.Outlined.Person, "Profile", tint = c.onSurfaceVar, modifier = Modifier.size(20.dp)) }
             }
@@ -541,10 +544,18 @@ fun HomeScreen(onOpenWorkspace: (DocumentInfo?) -> Unit) {
         onDismiss = { showNewDoc = false },
         onCreate = { info -> showNewDoc = false; onOpenWorkspace(info) }
     )
+    if (showProfile) ProfileHubDialog(
+        onDismiss = { showProfile = false },
+        onPreferences = { showProfile = false; showPreferences = true },
+        onDiagnostics = { showProfile = false; showSentinel = true },
+        onCrashLogs = { showProfile = false; showCrashLogs = true }
+    )
     if (showPreferences) PreferencesDialog(
         onDismiss = { showPreferences = false },
         onOpenShortcuts = {}, onOpenPenPressure = {}, onOpenFonts = {}, onOpenAbout = {}
     )
+    if (showSentinel) SentinelDashboardDialog(onDismiss = { showSentinel = false })
+    if (showCrashLogs) SentinelCrashLogsDialog(onDismiss = { showCrashLogs = false })
 }
 
 @Composable
@@ -1550,6 +1561,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        Sentinel.recordEvent("activity_created")
         val engine: EngineBundle = RasterEngineBundle(this).bundle
         engineBundle = engine
         setContent {
@@ -1562,7 +1574,13 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        Sentinel.recordEvent("activity_stopped")
         engineBundle?.autosave?.flushNow()
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) Sentinel.markCleanExit()
+        super.onDestroy()
     }
 }
