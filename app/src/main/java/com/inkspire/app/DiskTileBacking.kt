@@ -150,6 +150,7 @@ internal class DiskTileBacking(private val file: File) {
         val temporary = File(file.parentFile, file.name + ".compact")
         val newRecords = HashMap<Long, Record>(records.size)
         java.io.RandomAccessFile(temporary, "rw").use { output ->
+            output.setLength(0L)
             records.forEach { (key, record) ->
                 handle.seek(record.payloadOffset - HEADER_BYTES)
                 val length = handle.readInt()
