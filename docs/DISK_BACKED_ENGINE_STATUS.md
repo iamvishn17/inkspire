@@ -90,7 +90,7 @@ The v2 storage module is now connected to the active raster workspace on the `di
 - The canvas tracks changed tile coordinates, including erased-tile tombstones. Save snapshots copy one tile at a time and do not clear dirty markers until every layer snapshot has succeeded.
 - The workspace mirrors modified tiles into the v2 working document, writes only changed tile payloads, and checkpoints the manifest.
 - Autosave is coalesced: it starts after a short idle delay and continues checkpointing periodically while the document remains dirty. An immediate flush is requested when the app stops or the workspace is closed.
-- The File menu now routes Open, Save, Save As, Save a Copy and Revert through the project document controller. Open accepts raster images and `.ink` archives.
+- The File menu now routes New, Open, Save, Save As, Save a Copy and Revert through the project document controller. Open accepts raster images and `.ink` archives.
 - Working copies are kept in app-private `.inkwork` directories. Portable `.ink` archives are imported/exported through a temporary file and Android document-provider streams.
 - Previous working documents are surfaced in a recovery/open-previous-documents dialog. Recovery loading rejects unsupported layer features instead of silently dropping them.
 - The canvas loads and saves stable UUID layer identities, layer order, visibility, opacity, lock state and supported blend modes.
