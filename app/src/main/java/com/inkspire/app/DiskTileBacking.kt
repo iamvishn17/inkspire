@@ -97,7 +97,7 @@ internal class DiskTileBacking(private val file: File) {
         }
         val payload = ByteArray(length)
         handle.readFully(payload)
-        val actualCrc = CRC32().apply { update(payload) }.value
+        val actualCrc = CRC32().apply { update(payload, 0, payload.size) }.value
         check(actualCrc == expectedCrc) { "Inkspire tile swap checksum failed." }
         return android.graphics.BitmapFactory.decodeByteArray(payload, 0, payload.size)
             ?: error("Inkspire could not decode a tile from local swap.")
