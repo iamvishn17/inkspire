@@ -251,7 +251,7 @@ internal class TileBitmapStore(
             if (edit != null) captureBefore(edit, tileKey)
             val tile = obtain(tx, ty, true) ?: continue
             if (diskTileKeys.remove(tileKey)) diskBacking.remove(tileKey)
-            changedTileKeys.add(tileKey)
+            markChanged(tileKey)
             val canvas = Canvas(tile)
             canvas.save()
             canvas.clipRect(0f, 0f, tile.width.toFloat(), tile.height.toFloat())
@@ -314,7 +314,7 @@ internal class TileBitmapStore(
             val k = key(x, y)
             if (edit != null) captureBefore(edit, k)
             obtain(x, y, true)?.eraseColor(color)
-            changedTileKeys.add(k)
+            markChanged(k)
         }
     }
 
