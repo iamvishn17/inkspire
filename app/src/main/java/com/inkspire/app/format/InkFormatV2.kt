@@ -411,6 +411,7 @@ class InkTileStore(
 
     @Synchronized
     fun hasTile(x: Int, y: Int): Boolean {
+        require(x >= 0 && y >= 0)
         val k = key(x, y)
         return cache.containsKey(k) || dirty.contains(k) || tileFile(k).exists()
     }
@@ -418,10 +419,11 @@ class InkTileStore(
     @Synchronized
     fun getTile(x: Int, y: Int): Bitmap? {
         if (closed) return null
+        require(x >= 0 && y >= 0)
         val k = key(x, y)
         cache[k]?.let { return it }
         val file = tileFile(k)
-        if (!file.exists()) return null
+        if (!file.exists() || file.length() !in 1..InkFormat.MAX_ENTRY_BYTES) return null
         val bmp = decode(file) ?: return null
         cacheByteSize += estimateBytes(bmp)
         cache[k] = bmp
@@ -431,6 +433,8 @@ class InkTileStore(
     @Synchronized
     fun putTile(x: Int, y: Int, bitmap: Bitmap) {
         if (closed) return
+        require(x >= 0 && y >= 0)
+        require(bitmap.width in 1..InkFormat.TILE_SIZE && bitmap.height in 1..InkFormat.TILE_SIZE)
         val k = key(x, y)
         val copy = bitmap.copy(Bitmap.Config.ARGB_8888, true)
             ?: throw InkFormatException("Could not copy tile into Inkspire storage.")
@@ -442,6 +446,7 @@ class InkTileStore(
 
     @Synchronized
     fun markTileDirty(x: Int, y: Int) {
+        require(x >= 0 && y >= 0)
         dirty.add(key(x, y))
     }
 
@@ -501,6 +506,7 @@ class InkTileStore(
 
     @Synchronized
     fun discardTile(x: Int, y: Int) {
+        require(x >= 0 && y >= 0)
         val k = key(x, y)
         cache.remove(k)?.let { cacheByteSize -= estimateBytes(it) }
         dirty.remove(k)
@@ -606,6 +612,7 @@ class InkTileStore(
     }
 
     private fun decode(file: File): Bitmap? {
+        if (!file.isFile || file.length() !in 1..InkFormat.MAX_ENTRY_BYTES) return null
         return try {
             FileInputStream(file).use { fis ->
                 when (tileCodec) {
