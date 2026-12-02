@@ -67,7 +67,8 @@ private class RasterEngineHost(internal val context: Context) {
     private var autosaveJob: Job? = null
     private var inkDocument: InkDocumentV2? = null
     private val formatLayerIds = linkedMapOf<Int, String>()
-    private var activeSaveUri: String? = null
+    private val projectPrefs = context.getSharedPreferences("inkspire_project_storage", Context.MODE_PRIVATE)
+    private var activeSaveUri: String? = projectPrefs.getString("active_save_uri", null)
     private var mutationGeneration = 0L
 
     init {
@@ -109,6 +110,7 @@ private class RasterEngineHost(internal val context: Context) {
         runCatching { inkDocument?.close() }
         inkDocument = null
         activeSaveUri = null
+        projectPrefs.edit().remove("active_save_uri").apply()
         formatLayerIds.clear()
         current.value = info
         canvas?.resetDocument(info.width, info.height, backgroundKey(info.background))
@@ -282,6 +284,7 @@ private class RasterEngineHost(internal val context: Context) {
     }
 
     suspend fun openProject(uriString: String) {
+        if (dirty.value) persist()
         val uri = Uri.parse(uriString)
         val archive = File(context.cacheDir, "inkspire-import-${UUID.randomUUID()}.ink")
         val imported = try {
@@ -297,8 +300,15 @@ private class RasterEngineHost(internal val context: Context) {
         }
         withContext(Dispatchers.Main.immediate) {
             val view = requireNotNull(canvas) { "Canvas is not attached." }
-            runCatching { inkDocument?.close() }
-            val mapping = view.loadInkDocument(imported)
+            val previousDocument = inkDocument
+            val mapping = try {
+                view.loadInkDocument(imported)
+            } catch (error: Throwable) {
+                runCatching { imported.close() }
+                runCatching { imported.workDir.deleteRecursively() }
+                throw error
+            }
+            runCatching { previousDocument?.close() }
             formatLayerIds.clear()
             mapping.forEach { (formatId, canvasId) -> formatLayerIds[canvasId] = formatId }
             inkDocument = imported
@@ -306,7 +316,7 @@ private class RasterEngineHost(internal val context: Context) {
             current.value = DocumentInfo(
                 meta.name, meta.width, meta.height, meta.unit, meta.dpi, backgroundFromKey(meta.background)
             )
-            activeSaveUri = uriString
+            setActiveSaveTarget(uriString)
             dirty.value = false
             autosaveStatus.value = AutosaveStatus.Saved
             view.syncLayersUi()
@@ -316,9 +326,20 @@ private class RasterEngineHost(internal val context: Context) {
     }
 
     fun activeSaveTarget(): String? = activeSaveUri
-    fun setActiveSaveTarget(uri: String) { activeSaveUri = uri }
+    fun setActiveSaveTarget(uri: String) {
+        activeSaveUri = uri
+        projectPrefs.edit().putString("active_save_uri", uri).apply()
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                Uri.parse(uri),
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+        }
+    }
 
     suspend fun openImage(uriString: String) {
+        if (dirty.value) persist()
         val uri = Uri.parse(uriString)
         val bitmap = withContext(Dispatchers.IO) { BoundedBitmapDecoder.decode(context, uri) }
         withContext(Dispatchers.Main.immediate) {
@@ -389,6 +410,7 @@ private class RasterEngineHost(internal val context: Context) {
             val meta = doc.manifest.document
             current.value = DocumentInfo(meta.name, meta.width, meta.height, meta.unit, meta.dpi, backgroundFromKey(meta.background))
             activeSaveUri = null
+            projectPrefs.edit().remove("active_save_uri").apply()
             dirty.value = false
             autosaveStatus.value = AutosaveStatus.Saved
             view.syncLayersUi()
