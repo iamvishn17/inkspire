@@ -465,7 +465,10 @@ internal class TileBitmapStore(
     internal fun exportChangedTiles(block: (tileX: Int, tileY: Int, bitmapCopy: Bitmap?) -> Unit): List<Pair<Int, Int>> {
         val keys = changedTileKeys.toList()
         keys.forEach { k ->
-            val copy = tileAt(k)?.copy(Bitmap.Config.ARGB_8888, false)
+            val original = tileAt(k)
+            val copy = if (original == null) null else
+                original.copy(Bitmap.Config.ARGB_8888, false)
+                    ?: throw IllegalStateException("Not enough memory to checkpoint a modified canvas tile.")
             try {
                 block(tileX(k), tileY(k), copy)
             } finally {
