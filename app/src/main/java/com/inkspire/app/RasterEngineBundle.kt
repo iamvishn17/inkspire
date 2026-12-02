@@ -82,7 +82,15 @@ private class RasterEngineHost(internal val context: Context) {
         canvas = view
         val doc = current.value
         view.onLayersChanged = { updateLayers(it) }
-        view.resetDocument(doc.width, doc.height, backgroundKey(doc.background))
+        val existingDocument = inkDocument
+        if (existingDocument != null) {
+            val mapping = view.loadInkDocument(existingDocument)
+            formatLayerIds.clear()
+            mapping.forEach { (formatId, canvasId) -> formatLayerIds[canvasId] = formatId }
+        } else {
+            formatLayerIds.clear()
+            view.resetDocument(doc.width, doc.height, backgroundKey(doc.background))
+        }
         view.onContentChanged = {
             changed()
             view.syncLayersUi()
