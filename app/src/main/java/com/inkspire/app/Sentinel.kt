@@ -2,6 +2,8 @@ package com.inkspire.app
 
 import android.app.ActivityManager
 import android.content.Context
+import android.net.Uri
+import android.os.Build
 import android.os.Debug
 import android.os.Process
 import java.io.File
@@ -13,6 +15,9 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import java.io.BufferedOutputStream
 
 data class SentinelSnapshot(
     val timestamp: Long, val pssKb: Int, val privateDirtyKb: Int,
@@ -83,6 +88,64 @@ object Sentinel {
     fun reportFiles(): List<File> = try {
         reportsDir().listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() } ?: emptyList()
     } catch (_: Throwable) { emptyList() }
+    /**
+     * Streams Sentinel's diagnostic files into a ZIP created through Android's Storage Access Framework.
+     * No broad storage permission is required; the user chooses the destination.
+     */
+    fun exportDiagnostics(context: Context, destination: Uri): Result<Long> = runCatching {
+        val resolver = context.contentResolver
+        val output = requireNotNull(resolver.openOutputStream(destination, "wt")) {
+            "Android could not open the selected destination"
+        }
+        var bytesWritten = 0L
+        ZipOutputStream(BufferedOutputStream(output)).use { zip ->
+            fun addFile(file: File, entryName: String) {
+                if (!file.isFile || !file.canRead()) return
+                zip.putNextEntry(ZipEntry(entryName))
+                file.inputStream().buffered().use { input ->
+                    val buffer = ByteArray(16 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        zip.write(buffer, 0, count)
+                        bytesWritten += count
+                    }
+                }
+                zip.closeEntry()
+            }
+            synchronized(lock) {
+                addFile(journal(), "sentinel/session-events.log")
+                addFile(emergency(), "sentinel/emergency-crash.log")
+                addFile(File(root(), "previous-session-recovered.txt"), "sentinel/previous-session-recovered.txt")
+                reportFiles().forEach { report ->
+                    addFile(report, "sentinel/reports/" + report.name)
+                }
+            }
+            val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+            val metadata = buildString {
+                appendLine("INKSPIRE DIAGNOSTICS")
+                appendLine("exported_at_ms=" + System.currentTimeMillis())
+                appendLine("app_id=" + context.packageName)
+                appendLine("app_version=" + (packageInfo.versionName ?: "unknown"))
+                appendLine("version_code=" + packageInfo.longVersionCode)
+                appendLine("android_release=" + Build.VERSION.RELEASE)
+                appendLine("android_sdk=" + Build.VERSION.SDK_INT)
+                appendLine("manufacturer=" + Build.MANUFACTURER)
+                appendLine("device=" + Build.DEVICE)
+                appendLine("model=" + Build.MODEL)
+                appendLine("abi=" + Build.SUPPORTED_ABIS.joinToString(","))
+                appendLine("process_pid=" + Process.myPid())
+                appendLine("note=Logs may contain timestamps, device details, file names, and exception messages. Review before sharing.")
+            }
+            zip.putNextEntry(ZipEntry("diagnostics-metadata.txt"))
+            val metaBytes = metadata.toByteArray(Charsets.UTF_8)
+            zip.write(metaBytes)
+            bytesWritten += metaBytes.size
+            zip.closeEntry()
+        }
+        bytesWritten
+    }
+
     fun markCleanExit() {
         try {
             appendDurable("CLEAN_ACTIVITY_EXIT time=" + System.currentTimeMillis())
