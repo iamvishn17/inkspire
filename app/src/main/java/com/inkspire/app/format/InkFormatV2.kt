@@ -457,7 +457,10 @@ class InkTileStore(
         val k = key(x, y)
         val copy = bitmap.copy(Bitmap.Config.ARGB_8888, true)
             ?: throw InkFormatException("Could not copy tile into Inkspire storage.")
-        cache[k]?.let { cacheByteSize -= estimateBytes(it) }
+        cache.remove(k)?.let {
+            cacheByteSize -= estimateBytes(it)
+            if (!it.isRecycled) it.recycle()
+        }
         cacheByteSize += estimateBytes(copy)
         cache[k] = copy
         dirty.add(k)
@@ -548,10 +551,15 @@ class InkTileStore(
     fun discardTile(x: Int, y: Int) {
         require(x >= 0 && y >= 0)
         val k = key(x, y)
-        cache.remove(k)?.let { cacheByteSize -= estimateBytes(it) }
+        cache.remove(k)?.let {
+            cacheByteSize -= estimateBytes(it)
+            if (!it.isRecycled) it.recycle()
+        }
         dirty.remove(k)
-        tileFile(k).delete()
-        walFile(k).delete()
+        val tile = tileFile(k)
+        val pending = walFile(k)
+        if (tile.exists() && !tile.delete()) throw InkFormatException("Could not remove an erased tile.")
+        if (pending.exists() && !pending.delete()) throw InkFormatException("Could not remove an obsolete tile journal record.")
     }
 
     @Synchronized
@@ -567,6 +575,7 @@ class InkTileStore(
     @Synchronized
     fun clearCache() {
         if (!closed) flushDirty()
+        cache.values.forEach { if (!it.isRecycled) it.recycle() }
         cache.clear()
         cacheByteSize = 0L
     }
