@@ -427,6 +427,7 @@ internal class TileBitmapStore(
     fun replaceWith(other: TileBitmapStore) {
         require(width == other.width && height == other.height)
         if (other === this) return
+        (tiles.keys + diskTileKeys).distinct().forEach(::markChanged)
         clearTileContents()
         other.forEachAllocatedTile { tx, ty, bitmap ->
             putTile(tx, ty, bitmap.copy(Bitmap.Config.ARGB_8888, false))
