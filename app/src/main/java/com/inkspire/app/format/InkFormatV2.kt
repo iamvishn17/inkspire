@@ -137,8 +137,9 @@ object InkFormat {
 
     // Default cache tuning. Sized for a mid-range tablet with 5-8 visible
     // tiles per layer at 3 visible layers.
-    const val DEFAULT_MAX_CACHED_TILES = 24
-    const val DEFAULT_MAX_CACHE_BYTES = 64L * 1024 * 1024
+    const val DEFAULT_MAX_CACHED_TILES = 4
+    const val DEFAULT_MAX_CACHE_BYTES = 16L * 1024 * 1024
+    const val MAX_GLOBAL_CACHED_TILE_BYTES = 256L * 1024 * 1024
 }
 
 // ============================================================================
@@ -468,6 +469,22 @@ class InkTileStore(
 
     @Synchronized
     fun hasDirtyTiles(): Boolean = dirty.isNotEmpty()
+
+    @Synchronized
+    internal fun cachedByteCount(): Long = cacheByteSize
+
+    /** Evict one least-recently-used tile, committing it first if it is dirty. */
+    @Synchronized
+    internal fun evictLeastRecentlyUsed(protectedKey: String? = null): Boolean {
+        val eldest = cache.entries.firstOrNull { it.key != protectedKey } ?: return false
+        if (dirty.contains(eldest.key)) {
+            writeWithWal(eldest.key, eldest.value)
+            dirty.remove(eldest.key)
+        }
+        cache.remove(eldest.key)
+        cacheByteSize -= estimateBytes(eldest.value)
+        return true
+    }
 
     /** Flush only dirty tiles to disk. Cheap — no-op when nothing changed. */
     @Synchronized
@@ -887,12 +904,35 @@ class InkDocumentV2(
 
     fun getTileStore(layerId: String): InkTileStore? = tileStores[layerId]
 
-    fun getTile(layerId: String, x: Int, y: Int): Bitmap? =
-        tileStores[layerId]?.getTile(x, y)
+    fun getTile(layerId: String, x: Int, y: Int): Bitmap? {
+        val store = tileStores[layerId] ?: return null
+        val bitmap = store.getTile(x, y)
+        trimGlobalTileCache(layerId, "${x}_$y")
+        return bitmap
+    }
 
     fun putTile(layerId: String, x: Int, y: Int, bmp: Bitmap) {
-        tileStores[layerId]?.putTile(x, y, bmp) ?: return
+        val store = tileStores[layerId] ?: return
+        store.putTile(x, y, bmp)
+        trimGlobalTileCache(layerId, "${x}_$y")
         notifyChange()
+    }
+
+    /** Enforce one cache budget across all layer stores, not one budget per layer. */
+    private fun trimGlobalTileCache(protectedLayerId: String? = null, protectedKey: String? = null) {
+        var total = tileStores.values.sumOf { it.cachedByteCount() }
+        while (total > InkFormat.MAX_GLOBAL_CACHED_TILE_BYTES) {
+            val candidate = tileStores.entries
+                .filter { (id, store) -> store.cachedByteCount() > 0L && id != protectedLayerId }
+                .maxByOrNull { it.value.cachedByteCount() }
+                ?: tileStores.entries
+                    .filter { (_, store) -> store.cachedByteCount() > 0L }
+                    .maxByOrNull { it.value.cachedByteCount() }
+                ?: return
+            val keyToProtect = if (candidate.key == protectedLayerId) protectedKey else null
+            if (!candidate.value.evictLeastRecentlyUsed(keyToProtect)) return
+            total = tileStores.values.sumOf { it.cachedByteCount() }
+        }
     }
 
     fun hasTile(layerId: String, x: Int, y: Int): Boolean =
