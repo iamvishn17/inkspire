@@ -45,7 +45,12 @@ internal class TileBitmapStore(
 ) {
     private val tiles = LinkedHashMap<Long, Bitmap>(16, 0.75f, true)
     private val compressedTiles = LinkedHashMap<Long, ByteArray>()
-    private val maxResidentTiles = 8
+    // Keep a small off-screen LRU, but pin tiles in the current viewport. The
+    // previous fixed 8-tile limit repeatedly PNG-encoded/decoded visible tiles
+    // on every frame when a high-resolution canvas showed more than 8 tiles.
+    private val maxResidentTiles = 12
+    private val maxPinnedVisibleTiles = 96
+    private var visibleTileKeys: Set<Long> = emptySet()
 
     init {
         require(width > 0 && height > 0)
@@ -61,11 +66,18 @@ internal class TileBitmapStore(
     private fun tileWidth(x: Int) = min(tileSize, width - left(x))
     private fun tileHeight(y: Int) = min(tileSize, height - top(y))
 
-    private fun isTransparent(bitmap: Bitmap): Boolean {
-        val pixels = IntArray(bitmap.width * bitmap.height)
-        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        return pixels.all { (it ushr 24) == 0 }
+    private fun hasVisiblePixels(bitmap: Bitmap): Boolean {
+        // Scan one row at a time instead of allocating a full tile-sized IntArray
+        // (1 MiB for a 512px ARGB tile) during stroke finalization/import.
+        val row = IntArray(bitmap.width)
+        for (y in 0 until bitmap.height) {
+            bitmap.getPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)
+            if (row.any { (it ushr 24) != 0 }) return true
+        }
+        return false
     }
+
+    private fun isTransparent(bitmap: Bitmap): Boolean = !hasVisiblePixels(bitmap)
 
     fun allocatedTileCount(): Int = tiles.size + compressedTiles.size
     fun residentTileCount(): Int = tiles.size
@@ -82,7 +94,9 @@ internal class TileBitmapStore(
 
     private fun trimResidentTiles(protectedKey: Long? = null) {
         while (tiles.size > maxResidentTiles) {
-            val candidate = tiles.entries.firstOrNull { it.key != protectedKey } ?: return
+            val candidate = tiles.entries.firstOrNull {
+                it.key != protectedKey && it.key !in visibleTileKeys
+            } ?: return
             compressedTiles[candidate.key] = encodeTile(candidate.value)
             candidate.value.recycle()
             tiles.remove(candidate.key)
@@ -115,9 +129,7 @@ internal class TileBitmapStore(
         val k = key(tileX, tileY)
         tiles.remove(k)?.let { if (!it.isRecycled) it.recycle() }
         compressedTiles.remove(k)
-        val pixels = IntArray(bitmap.width * bitmap.height)
-        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        if (pixels.any { (it ushr 24) != 0 }) {
+        if (hasVisiblePixels(bitmap)) {
             tiles[k] = bitmap
             trimResidentTiles(k)
         } else if (!bitmap.isRecycled) {
@@ -250,7 +262,29 @@ internal class TileBitmapStore(
         val minY = floor(viewport.top.coerceAtLeast(0f) / tileSize).toInt().coerceAtLeast(0)
         val maxX = floor(viewport.right.coerceAtMost(width.toFloat() - 1f) / tileSize).toInt()
         val maxY = floor(viewport.bottom.coerceAtMost(height.toFloat() - 1f) / tileSize).toInt()
-        if (maxX < minX || maxY < minY) return
+        if (maxX < minX || maxY < minY) {
+            visibleTileKeys = emptySet()
+            trimResidentTiles()
+            return
+        }
+
+        // Pin the currently visible allocated tiles so repeated onDraw() calls
+        // don't evict and PNG-redecode the same viewport tiles every frame.
+        val centerX = (minX + maxX) / 2f
+        val centerY = (minY + maxY) / 2f
+        val candidates = (tiles.keys + compressedTiles.keys).distinct().filter { k ->
+            tileX(k) in minX..maxX && tileY(k) in minY..maxY
+        }
+        visibleTileKeys = candidates
+            .sortedBy { k ->
+                val dx = tileX(k) - centerX
+                val dy = tileY(k) - centerY
+                dx * dx + dy * dy
+            }
+            .take(maxPinnedVisibleTiles)
+            .toSet()
+        trimResidentTiles()
+
         for (ty in minY..maxY) for (tx in minX..maxX) {
             val tile = tileAt(key(tx, ty)) ?: continue
             target.drawBitmap(tile, left(tx).toFloat(), top(ty).toFloat(), paint)
