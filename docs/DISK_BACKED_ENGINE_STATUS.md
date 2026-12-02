@@ -72,3 +72,10 @@ The initial hardening pass made these changes:
 - The format module is still not connected to the active raster engine. No user-facing save/open/autosave behavior has changed yet.
 
 - EngineLimits now defines the aggregate decoded tile-cache ceiling implied by 4 resident 512px ARGB tiles per layer across at most 64 layers. This is a cache bound, not a guarantee for total Android process RSS.
+
+## Additional format-store work
+
+- Layer stores are now opened lazily, avoiding thousands of cache objects/directories when opening a high-layer-count format document.
+- The .ink format store now enforces a shared 256 MiB decoded-tile cache budget across opened layer stores, in addition to a four-tile per-store LRU.
+- Added group creation, reciprocal parent/child metadata validation, hierarchy-cycle checks, and raster-layer duplication by copying committed tile files rather than creating an empty duplicate.
+- Group duplication and group rendering remain unsupported by the current raster engine; the schema can preserve group metadata, but the current engine must not pretend to render unsupported group semantics.
