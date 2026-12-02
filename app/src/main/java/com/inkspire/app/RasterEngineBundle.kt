@@ -347,6 +347,7 @@ private class RasterEngineHost(internal val context: Context) {
             runCatching { inkDocument?.close() }
             inkDocument = null
             activeSaveUri = null
+            projectPrefs.edit().remove("active_save_uri").apply()
             formatLayerIds.clear()
             view.replaceBitmap(bitmap)
             val size = view.documentSize()
@@ -395,6 +396,7 @@ private class RasterEngineHost(internal val context: Context) {
     }
 
     suspend fun recover(id: String) {
+        require(id.matches(Regex("[A-Za-z0-9_-]{1,128}\\.inkwork"))) { "Invalid recovery document ID." }
         val dir = File(documentsRoot, id)
         require(dir.parentFile?.canonicalFile == documentsRoot.canonicalFile && dir.isDirectory) {
             "Recovery document was not found."
@@ -420,6 +422,7 @@ private class RasterEngineHost(internal val context: Context) {
     }
 
     suspend fun discardRecovery(id: String) {
+        require(id.matches(Regex("[A-Za-z0-9_-]{1,128}\\.inkwork"))) { "Invalid recovery document ID." }
         val dir = File(documentsRoot, id)
         require(dir.parentFile?.canonicalFile == documentsRoot.canonicalFile) { "Invalid recovery path." }
         if (dir.absolutePath == inkDocument?.workDir?.absolutePath) return
