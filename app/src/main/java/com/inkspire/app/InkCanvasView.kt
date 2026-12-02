@@ -115,6 +115,7 @@ class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: I
     private var lastFingerY = 0f
     private var lastPinchDistance = 0f
     private var drawing = false
+    private var activeStrokeStartedAtNs = 0L
     private var activeStrokeEdit: TileEditTransaction? = null
     private var pinching = false
     private val activeLayer: CanvasLayer
@@ -763,6 +764,8 @@ class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: I
         lastMidX = x
         lastMidY = y
         drawing = true
+        activeStrokeStartedAtNs = System.nanoTime()
+        Sentinel.recordEvent("stroke_started", "canvas=${documentWidth}x${documentHeight} layers=${layers.size} brush_px=${size} eraser=${eraser}")
         parent?.requestDisallowInterceptTouchEvent(true)
     }
 
@@ -800,6 +803,9 @@ class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: I
         activeStrokeEdit = null
         if (edit != null) pushStrokeHistory(selectedLayerId, activeLayer.tiles.finishEdit(edit))
         drawing = false
+        val strokeDurationMs = if (activeStrokeStartedAtNs == 0L) 0L else (System.nanoTime() - activeStrokeStartedAtNs) / 1_000_000L
+        activeStrokeStartedAtNs = 0L
+        Sentinel.recordEvent("stroke_finished", "duration_ms=${strokeDurationMs} allocated_tiles=${activeLayer.tiles.allocatedTileCount()} resident_tiles=${activeLayer.tiles.residentTileCount()} layers=${layers.size}")
         parent?.requestDisallowInterceptTouchEvent(false)
         onContentChanged?.invoke()
         invalidate()
