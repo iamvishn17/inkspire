@@ -568,6 +568,7 @@ private class RasterDocumentController(private val host: RasterEngineHost) : Doc
     override suspend fun createNew(info: DocumentInfo) {
         require(info.width in 1..EngineLimits.MAX_DIMENSION && info.height in 1..EngineLimits.MAX_DIMENSION)
         require(info.width.toLong() * info.height.toLong() <= EngineLimits.MAX_PIXELS)
+        if (host.dirty.value) host.persist()
         host.setDocument(info)
     }
 
