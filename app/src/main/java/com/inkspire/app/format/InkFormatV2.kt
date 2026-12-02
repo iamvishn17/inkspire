@@ -918,6 +918,8 @@ class InkDocumentV2(
     ): InkLayerMeta {
         if (manifest.layers.size >= InkFormat.MAX_LAYERS)
             throw InkValidationException("Layer limit reached")
+        if (parentId != null && layersById[parentId]?.type != "group")
+            throw InkValidationException("New layer parent must be an existing group")
         val meta = InkLayerMeta(name = name, parentId = parentId)
         if (meta.type != "group") {
             val dir = File(workDir, "layers/${meta.id}")
@@ -945,6 +947,25 @@ class InkDocumentV2(
         return meta
     }
 
+    fun addGroup(name: String, parentId: String? = null, aboveLayerId: String? = null): InkLayerMeta {
+        if (manifest.layers.size >= InkFormat.MAX_LAYERS)
+            throw InkValidationException("Layer limit reached")
+        if (parentId != null && layersById[parentId]?.type != "group")
+            throw InkValidationException("New group parent must be an existing group")
+        val group = InkLayerMeta(type = "group", parentId = parentId, children = emptyList(), name = name)
+        layersById[group.id] = group
+        val list = manifest.layers.toMutableList()
+        val index = aboveLayerId?.let { id -> list.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.plus(1) } ?: list.size
+        list.add(index.coerceIn(0, list.size), group)
+        val finalList = if (parentId == null) list else list.map {
+            if (it.id == parentId) it.copy(children = (it.children ?: emptyList()) + group.id) else it
+        }
+        finalList.forEach { layersById[it.id] = it }
+        manifest = manifest.copy(layers = finalList, selectedLayerId = group.id)
+        notifyChange()
+        return group
+    }
+
     fun deleteLayer(layerId: String) {
         if (manifest.layers.size <= 1)
             throw InkValidationException("Cannot delete the last layer")
@@ -969,16 +990,30 @@ class InkDocumentV2(
 
     fun duplicateLayer(layerId: String): InkLayerMeta {
         val src = layersById[layerId] ?: throw InkValidationException("Layer not found")
+        if (src.type == "group")
+            throw InkValidationException("Group duplication is not supported by this engine yet")
+        val sourceStore = tileStores[layerId] ?: throw InkValidationException("Source layer storage is unavailable")
+        sourceStore.flushAll()
         val dup = addLayer("${src.name} copy", src.parentId, aboveLayerId = layerId)
-        updateLayer(dup.id) {
-            it.copy(
-                visible = src.visible,
-                opacity = src.opacity,
-                blendMode = src.blendMode,
-                locked = src.locked
-            )
+        val emptyStore = tileStores.remove(dup.id) ?: throw InkValidationException("Duplicate layer storage is unavailable")
+        emptyStore.close()
+        val sourceTiles = File(workDir, "layers/$layerId/tiles")
+        val targetDir = File(workDir, "layers/${dup.id}")
+        val targetTiles = File(targetDir, "tiles")
+        check(targetTiles.exists() || targetTiles.mkdirs()) { "Could not create duplicate layer tile directory" }
+        try {
+            sourceTiles.listFiles()?.filter { it.isFile && it.name.matches(Regex("-?\\d+_-?\\d+\\.tile")) }?.forEach { tile ->
+                tile.copyTo(File(targetTiles, tile.name), overwrite = true)
+            }
+            tileStores[dup.id] = InkTileStore(dup.id, targetDir, manifest.rendering.tileCodec).also { it.recoverFromCrash() }
+            updateLayer(dup.id) { it.copy(visible = src.visible, opacity = src.opacity, blendMode = src.blendMode, locked = src.locked) }
+            return layersById[dup.id] ?: dup
+        } catch (error: Throwable) {
+            tileStores.remove(dup.id)?.close()
+            File(targetDir).deleteRecursively()
+            deleteLayer(dup.id)
+            throw error
         }
-        return layersById[dup.id] ?: dup
     }
 
     fun updateLayer(layerId: String, transform: (InkLayerMeta) -> InkLayerMeta) {
@@ -989,6 +1024,13 @@ class InkDocumentV2(
     }
 
     fun moveLayer(layerId: String, newParentId: String?, newIndex: Int) {
+        require(newParentId != layerId) { "A layer cannot be its own parent" }
+        require(newParentId == null || layersById[newParentId]?.type == "group") { "New parent must be a group" }
+        var ancestor = newParentId
+        while (ancestor != null) {
+            require(ancestor != layerId) { "Moving this layer would create a group cycle" }
+            ancestor = layersById[ancestor]?.parentId
+        }
         val newList = manifest.layers.toMutableList()
         val idx = newList.indexOfFirst { it.id == layerId }
         if (idx < 0) return
@@ -996,8 +1038,15 @@ class InkDocumentV2(
         val clamped = newIndex.coerceIn(0, newList.size)
         val updated = layer.copy(parentId = newParentId)
         newList.add(clamped, updated)
-        layersById[layerId] = updated
-        manifest = manifest.copy(layers = newList)
+        val adjusted = newList.map { candidate ->
+            when (candidate.id) {
+                layer.parentId -> if (candidate.children != null) candidate.copy(children = candidate.children.filterNot { it == layerId }) else candidate
+                newParentId -> candidate.copy(children = (candidate.children ?: emptyList()) + layerId)
+                else -> candidate
+            }
+        }
+        adjusted.forEach { layersById[it.id] = it }
+        manifest = manifest.copy(layers = adjusted)
         notifyChange()
     }
 
