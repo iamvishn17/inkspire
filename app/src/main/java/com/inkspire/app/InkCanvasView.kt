@@ -264,8 +264,13 @@ class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: I
         require(manifest.layers.size <= EngineLimits.MAX_LAYERS) {
             "This document has more layers than the current engine supports."
         }
-        require(manifest.layers.all { it.type == "raster" && it.mask == null }) {
-            "This document contains groups or masks that the current raster workspace cannot render yet."
+        val supportedBlendModes = setOf("normal", "multiply", "screen", "overlay", "darken", "lighten", "add")
+        require(manifest.layers.all {
+            it.type == "raster" && it.mask == null &&
+                it.offsetX == 0 && it.offsetY == 0 &&
+                it.blendMode.lowercase() in supportedBlendModes
+        }) {
+            "This document contains groups, masks, offsets or blend modes that the current raster workspace cannot render yet."
         }
         val loaded = mutableListOf<CanvasLayer>()
         val idMap = linkedMapOf<String, Int>()
