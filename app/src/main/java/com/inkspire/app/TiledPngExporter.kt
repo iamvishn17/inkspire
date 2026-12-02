@@ -16,23 +16,24 @@ import java.util.zip.DeflaterOutputStream
 
 /**
  * Full-resolution PNG writer that composes one 512px tile at a time.
- *
- * The temporary RGBA spool is disk-backed because PNG scanlines must be
- * emitted in row order, while the canvas renderer naturally produces tiles.
- * RAM use is bounded by one rendered tile, one tile-row buffer and one PNG
- * scanline; no full-canvas Bitmap or full-canvas pixel array is allocated.
+ * The raw spool is temporary disk storage used to convert tile-order rendering
+ * into PNG's required top-to-bottom scanline order.
  */
 internal object TiledPngExporter {
     private const val TILE = EngineLimits.TILE_SIZE
     private const val IDAT_BUFFER_SIZE = 64 * 1024
     private const val DISK_RESERVE_BYTES = 16L * 1024 * 1024
 
-    fun write(
-        view: InkCanvasView,
-        output: OutputStream,
-        includeBackground: Boolean,
-        tempRoot: File
-    ) {
+    internal data class Staged(
+        val directory: File,
+        val width: Int,
+        val height: Int,
+        val columns: Int,
+        val rows: Int
+    )
+
+    /** Must be called on the UI thread because it reads the live canvas stores. */
+    fun stage(view: InkCanvasView, includeBackground: Boolean, tempRoot: File): Staged {
         val (width, height) = view.documentSize()
         require(width > 0 && height > 0)
         val columns = (width + TILE - 1) / TILE
@@ -44,8 +45,6 @@ internal object TiledPngExporter {
         val spool = File(tempRoot, "inkspire-png-${UUID.randomUUID()}")
         check(spool.mkdirs()) { "Could not create temporary PNG export storage." }
         try {
-            // Stage compressed-independent tile pixels. This keeps rendering
-            // bounded and avoids retaining a whole row of tile Bitmaps in RAM.
             for (ty in 0 until rows) {
                 for (tx in 0 until columns) {
                     val bitmap = view.renderCompositeTile(tx, ty, includeBackground)
@@ -71,58 +70,66 @@ internal object TiledPngExporter {
                     }
                 }
             }
-
-            val png = DataOutputStream(BufferedOutputStream(output, 64 * 1024))
-            png.write(byteArrayOf(137.toByte(), 80, 78, 71, 13, 10, 26, 10))
-            val ihdr = ByteBuffer.allocate(13).order(ByteOrder.BIG_ENDIAN)
-                .putInt(width).putInt(height)
-                .put(8) // bit depth
-                .put(6) // RGBA
-                .put(0).put(0).put(0) // compression, filter, non-interlaced
-                .array()
-            writeChunk(png, "IHDR", ihdr)
-
-            val idat = IdatChunkOutputStream(png, IDAT_BUFFER_SIZE)
-            val deflater = Deflater(6)
-            try {
-                val compressed = DeflaterOutputStream(idat, deflater, 64 * 1024)
-                val scanline = ByteArray(1 + width * 4)
-                val tileRowHeight = minOf(TILE, height)
-                for (ty in 0 until rows) {
-                    val rowTop = ty * TILE
-                    val localHeight = minOf(TILE, height - rowTop)
-                    val files = Array(columns) { tx ->
-                        RandomAccessFile(File(spool, "${ty}_${tx}.rgba"), "r")
-                    }
-                    val tileWidths = IntArray(columns) { tx -> minOf(TILE, width - tx * TILE) }
-                    try {
-                        for (localY in 0 until localHeight) {
-                            scanline[0] = 0 // PNG filter: None
-                            var xOffset = 0
-                            for (tx in 0 until columns) {
-                                val segmentBytes = tileWidths[tx] * 4
-                                val segment = ByteArray(segmentBytes)
-                                files[tx].seek(localY.toLong() * segmentBytes)
-                                files[tx].readFully(segment)
-                                System.arraycopy(segment, 0, scanline, 1 + xOffset * 4, segmentBytes)
-                                xOffset += tileWidths[tx]
-                            }
-                            compressed.write(scanline)
-                        }
-                    } finally {
-                        files.forEach { runCatching { it.close() } }
-                    }
-                }
-                compressed.finish()
-                idat.finish()
-            } finally {
-                deflater.end()
-            }
-            writeChunk(png, "IEND", ByteArray(0))
-            png.flush()
-        } finally {
+            return Staged(spool, width, height, columns, rows)
+        } catch (error: Throwable) {
             spool.deleteRecursively()
+            throw error
         }
+    }
+
+    /** Can run on Dispatchers.IO after the live-canvas tile snapshot is staged. */
+    fun encode(staged: Staged, output: OutputStream) {
+        val width = staged.width
+        val height = staged.height
+        val png = DataOutputStream(BufferedOutputStream(output, 64 * 1024))
+        png.write(byteArrayOf(137.toByte(), 80, 78, 71, 13, 10, 26, 10))
+        val ihdr = ByteBuffer.allocate(13).order(ByteOrder.BIG_ENDIAN)
+            .putInt(width).putInt(height)
+            .put(8).put(6).put(0).put(0).put(0)
+            .array()
+        writeChunk(png, "IHDR", ihdr)
+
+        val idat = IdatChunkOutputStream(png, IDAT_BUFFER_SIZE)
+        val deflater = Deflater(6)
+        try {
+            val compressed = DeflaterOutputStream(idat, deflater, 64 * 1024)
+            val scanline = ByteArray(1 + width * 4)
+            for (ty in 0 until staged.rows) {
+                val rowTop = ty * TILE
+                val localHeight = minOf(TILE, height - rowTop)
+                val files = Array(staged.columns) { tx ->
+                    RandomAccessFile(File(staged.directory, "${ty}_${tx}.rgba"), "r")
+                }
+                val tileWidths = IntArray(staged.columns) { tx -> minOf(TILE, width - tx * TILE) }
+                try {
+                    for (localY in 0 until localHeight) {
+                        scanline[0] = 0 // PNG filter: None
+                        var xOffset = 0
+                        for (tx in 0 until staged.columns) {
+                            val segmentBytes = tileWidths[tx] * 4
+                            val segment = ByteArray(segmentBytes)
+                            files[tx].seek(localY.toLong() * segmentBytes)
+                            files[tx].readFully(segment)
+                            System.arraycopy(segment, 0, scanline, 1 + xOffset * 4, segmentBytes)
+                            xOffset += tileWidths[tx]
+                        }
+                        compressed.write(scanline)
+                    }
+                } finally {
+                    files.forEach { runCatching { it.close() } }
+                }
+            }
+            compressed.finish()
+            idat.finish()
+        } finally {
+            deflater.end()
+        }
+        writeChunk(png, "IEND", ByteArray(0))
+        png.flush()
+    }
+
+    fun discard(staged: Staged) {
+        staged.directory.deleteRecursively()
     }
 
     private fun writeChunk(out: DataOutputStream, type: String, data: ByteArray) {
@@ -164,9 +171,7 @@ internal object TiledPngExporter {
             }
         }
 
-        override fun flush() {
-            flushChunk()
-        }
+        override fun flush() { flushChunk() }
 
         fun finish() {
             if (finished) return
