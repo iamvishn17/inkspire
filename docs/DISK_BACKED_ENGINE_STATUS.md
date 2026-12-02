@@ -57,9 +57,16 @@ The initial hardening pass made these changes:
 
 ## Remaining format and engine integration work
 
-- ZIP import still needs strict per-entry/total uncompressed byte limits, duplicate-entry checks, manifest-to-tile membership validation, and staging-directory commit tests.
-- Metadata transactions need a versioned journal/checkpoint protocol. Tile WAL replay alone is not complete document crash recovery.
+- ZIP import now uses a staging directory, rejects duplicate/unsafe/unknown entries, bounds manifest/thumbnail/tile and total uncompressed sizes, validates the manifest, and checks tile-layer membership. It still needs automated malformed-archive and interrupted-import tests.
+- A versioned CRC-checked manifest journal now records metadata checkpoints and replays the latest valid checkpoint on open. Tile WAL replay and manifest journaling are separate transactions; end-to-end crash-point tests are still required.
 - The format is not yet connected to the active canvas, layer controller, autosave controller, or Save/Open UI.
 - The format's own LRU is per layer store; it is not the global RAM manager required for the 2 GB process target.
 - Persistent tile-revision undo/redo, global memory accounting, tiled image export, and automated tests remain outstanding.
 - No APK/package build is being produced. The branch workflow runs gradle :app:compileDebugKotlin only.
+
+
+## Journal and archive hardening update
+
+- Added an append-only manifest journal with magic/version/sequence/length/CRC fields. It syncs each checkpoint, truncates a corrupt/torn tail on recovery, restores the newest valid manifest, and compacts after the journal grows beyond its threshold.
+- Archive import now stages extraction before replacing the target working directory, rejects duplicate entries and unsafe or unsupported paths, and enforces per-entry and total uncompressed size limits.
+- The format module is still not connected to the active raster engine. No user-facing save/open/autosave behavior has changed yet.
