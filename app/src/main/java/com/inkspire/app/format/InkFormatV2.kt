@@ -931,6 +931,10 @@ class InkDocumentV2(
 // ============================================================================
 
 object InkCodecV2 {
+    private const val MAX_ARCHIVE_ENTRIES = 2_000_000
+    private const val MAX_MANIFEST_BYTES = 4L * 1024L * 1024L
+    private const val MAX_THUMBNAIL_BYTES = 16L * 1024L * 1024L
+
 
     fun createNew(
         rootDir: File,
@@ -987,48 +991,82 @@ object InkCodecV2 {
         }
     }
 
-    /** Extract a .ink ZIP into a working directory and open it. */
+    /** Extract a .ink ZIP into a fresh staging directory with strict bounds. */
     fun importFromZip(sourceZip: File, targetWorkDir: File): InkDocumentV2 {
-        targetWorkDir.mkdirs()
-        val buffer = ByteArray(64 * 1024)
-        var manifestBytes: ByteArray? = null
-
-        ZipInputStream(BufferedInputStream(FileInputStream(sourceZip))).use { zis ->
-            var entry: ZipEntry? = zis.nextEntry
-            while (entry != null) {
-                if (entry.isDirectory) { entry = zis.nextEntry; continue }
-                when {
-                    entry.name == "manifest.json" -> {
-                        manifestBytes = readAll(zis, buffer)
-                    }
-                    entry.name == "thumbnail.png" -> {
-                        val f = File(targetWorkDir, "thumbnail.png")
-                        FileOutputStream(f).use { fos ->
-                            var n: Int
-                            while (zis.read(buffer).also { n = it } != -1) fos.write(buffer, 0, n)
-                        }
-                    }
-                    entry.name.startsWith("layers/") && entry.name.endsWith(".tile") -> {
-                        // layers/<layerId>/tiles/<x>_<y>.tile
-                        val parts = entry.name.split("/")
-                        if (parts.size == 4 && parts[2] == "tiles" && parts[1].matches(Regex("[A-Za-z0-9_-]{1,128}")) && parts[3].matches(Regex("-?\\d+_-?\\d+\\.tile"))) {
-                            val tileOut = File(targetWorkDir, "layers/${parts[1]}/tiles/${parts[3]}")
-                            tileOut.parentFile?.mkdirs()
-                            FileOutputStream(tileOut).use { fos ->
-                                var n: Int
-                                while (zis.read(buffer).also { n = it } != -1) fos.write(buffer, 0, n)
-                            }
-                        }
-                    }
-                }
-                zis.closeEntry()
-                entry = zis.nextEntry
-            }
+        if (targetWorkDir.exists() && targetWorkDir.listFiles()?.isNotEmpty() == true)
+            throw InkFormatException("Import target must be a new or empty working directory.")
+        check(targetWorkDir.exists() || targetWorkDir.mkdirs()) {
+            "Cannot create import working directory."
         }
+        val staging = File(targetWorkDir.parentFile ?: targetWorkDir, targetWorkDir.name + ".importing")
+        if (staging.exists()) staging.deleteRecursively()
+        check(staging.mkdirs()) { "Cannot create import staging directory." }
 
-        val mb = manifestBytes ?: throw InkFormatException("manifest.json missing in archive")
-        File(targetWorkDir, "manifest.json").writeBytes(mb)
-        return openWorkDir(targetWorkDir)
+        val buffer = ByteArray(64 * 1024)
+        val seen = HashSet<String>()
+        var totalBytes = 0L
+        var manifestBytes: ByteArray? = null
+        val tilePath = Regex("layers/([A-Za-z0-9_-]{1,128})/tiles/(-?\\d+_-?\\d+\\.tile)")
+
+        try {
+            ZipInputStream(BufferedInputStream(FileInputStream(sourceZip))).use { zis ->
+                var entry: ZipEntry? = zis.nextEntry
+                var entryCount = 0
+                while (entry != null) {
+                    entryCount++
+                    if (entryCount > MAX_ARCHIVE_ENTRIES)
+                        throw InkFormatException("Archive contains too many entries.")
+                    if (entry.isDirectory) {
+                        zis.closeEntry()
+                        entry = zis.nextEntry
+                        continue
+                    }
+                    if (!seen.add(entry.name))
+                        throw InkFormatException("Duplicate archive entry: ${entry.name}")
+
+                    when {
+                        entry.name == "manifest.json" -> {
+                            manifestBytes = readBounded(zis, buffer, MAX_MANIFEST_BYTES)
+                            totalBytes += manifestBytes!!.size
+                        }
+                        entry.name == "thumbnail.png" -> {
+                            totalBytes += copyBounded(
+                                zis, File(staging, "thumbnail.png"), buffer, MAX_THUMBNAIL_BYTES
+                            )
+                        }
+                        tilePath.matches(entry.name) -> {
+                            val match = tilePath.matchEntire(entry.name)!!
+                            val layerId = match.groupValues[1]
+                            val tileName = match.groupValues[2]
+                            val output = File(staging, "layers/$layerId/tiles/$tileName")
+                            totalBytes += copyBounded(zis, output, buffer, InkFormat.MAX_ENTRY_BYTES)
+                        }
+                        else -> throw InkFormatException("Unsupported or unsafe archive path: ${entry.name}")
+                    }
+                    if (totalBytes > InkFormat.MAX_TOTAL_BYTES)
+                        throw InkFormatException("Archive exceeds the maximum uncompressed size.")
+                    zis.closeEntry()
+                    entry = zis.nextEntry
+                }
+            }
+
+            val bytes = manifestBytes ?: throw InkFormatException("manifest.json missing in archive")
+            val parsed = InkManifestCodec.parse(String(bytes, Charsets.UTF_8))
+            parsed.validate()
+            val allowedLayerIds = parsed.layers.map { it.id }.toSet()
+            File(staging, "layers").listFiles()?.forEach { directory ->
+                if (directory.name !in allowedLayerIds)
+                    throw InkFormatException("Archive contains tile data for an unknown layer.")
+            }
+            File(staging, "manifest.json").writeBytes(bytes)
+            if (targetWorkDir.exists()) targetWorkDir.deleteRecursively()
+            check(staging.renameTo(targetWorkDir)) { "Could not commit imported working directory." }
+            return openWorkDir(targetWorkDir)
+        } catch (error: Exception) {
+            staging.deleteRecursively()
+            throw if (error is InkFormatException) error
+            else InkFormatException("Import failed validation.", error)
+        }
     }
 
     // --- helpers -------------------------------------------------------------
@@ -1041,11 +1079,38 @@ object InkCodecV2 {
         zos.closeEntry()
     }
 
-    private fun readAll(input: InputStream, buffer: ByteArray): ByteArray {
-        val out = ByteArrayOutputStream()
-        var n: Int
-        while (input.read(buffer).also { n = it } != -1) out.write(buffer, 0, n)
-        return out.toByteArray()
+    private fun readBounded(input: InputStream, buffer: ByteArray, limit: Long): ByteArray {
+        val output = ByteArrayOutputStream()
+        var total = 0L
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            if (total > limit) throw InkFormatException("Archive entry exceeds its size limit.")
+            output.write(buffer, 0, count)
+        }
+        return output.toByteArray()
+    }
+
+    private fun copyBounded(
+        input: InputStream,
+        target: File,
+        buffer: ByteArray,
+        limit: Long
+    ): Long {
+        target.parentFile?.let { check(it.exists() || it.mkdirs()) }
+        var total = 0L
+        FileOutputStream(target).use { output ->
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                total += count
+                if (total > limit) throw InkFormatException("Archive entry exceeds its size limit.")
+                output.write(buffer, 0, count)
+            }
+            output.fd.sync()
+        }
+        return total
     }
 
     private fun verifyZip(file: File) {
