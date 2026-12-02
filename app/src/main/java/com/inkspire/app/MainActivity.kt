@@ -278,6 +278,7 @@ interface DocumentController {
     suspend fun open(uri: String): Result<Unit>
     suspend fun save(): Result<Unit>
     suspend fun saveAs(uri: String): Result<Unit>
+    suspend fun saveCopy(uri: String): Result<Unit>
     suspend fun revert(): Result<Unit>
     fun close()
 }
@@ -1117,6 +1118,12 @@ fun WorkspaceScreen(engine: EngineBundle, onExit: () -> Unit) {
             toast(result.exceptionOrNull()?.message ?: "Inkspire project saved")
         }
     }
+    val saveCopyInk = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) scope.launch {
+            val result = engine.document.saveCopy(uri.toString())
+            toast(result.exceptionOrNull()?.message ?: "Project copy exported")
+        }
+    }
     val exportPng = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
         if (uri != null) scope.launch {
             val result = engine.io.exportFullImage(ExportFormat.Png, uri.toString(), true, 100)
@@ -1135,7 +1142,7 @@ fun WorkspaceScreen(engine: EngineBundle, onExit: () -> Unit) {
                 }
             },
             onSaveAs = { saveInk.launch("Inkspire.ink") },
-            onSaveCopy = { saveInk.launch("Inkspire copy.ink") },
+            onSaveCopy = { saveCopyInk.launch("Inkspire copy.ink") },
             onRevert = {
                 scope.launch {
                     val result = engine.document.revert()
