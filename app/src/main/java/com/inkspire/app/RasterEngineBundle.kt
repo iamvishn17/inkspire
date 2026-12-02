@@ -380,7 +380,7 @@ private class RasterEngineHost(internal val context: Context) {
             view.replaceBitmap(bitmap)
             val size = view.documentSize()
             current.value = current.value.copy(
-                name = (queryDisplayName(uri) ?: current.value.name).take(InkFormat.MAX_LAYER_NAME),
+                name = (queryDisplayName(uri)?.takeIf { it.isNotBlank() } ?: current.value.name).take(InkFormat.MAX_LAYER_NAME),
                 width = size.first,
                 height = size.second
             )
