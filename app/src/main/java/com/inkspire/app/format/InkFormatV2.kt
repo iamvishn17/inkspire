@@ -1296,6 +1296,18 @@ object InkCodecV2 {
         doc.saveFull() // flush everything before packing
         val outputDir = targetFile.parentFile ?: doc.workDir
         check(outputDir.exists() || outputDir.mkdirs()) { "Cannot create export directory." }
+        val manifestBytes = File(doc.workDir, "manifest.json").length()
+        val thumbnailBytes = File(doc.workDir, "thumbnail.png").takeIf { it.exists() }?.length() ?: 0L
+        val tileBytes = doc.manifest.layers.sumOf { layer ->
+            File(doc.workDir, "layers/${layer.id}/tiles").listFiles()
+                ?.filter { it.isFile && it.name.endsWith(".tile") }
+                ?.sumOf { it.length() } ?: 0L
+        }
+        val estimatedArchiveBytes = manifestBytes + thumbnailBytes + tileBytes
+        if (estimatedArchiveBytes > InkFormat.MAX_TOTAL_BYTES)
+            throw InkFormatException("The project exceeds the portable .ink archive size limit.")
+        if (outputDir.usableSpace < estimatedArchiveBytes + 16L * 1024 * 1024)
+            throw InkFormatException("Not enough free storage to create a safe .ink export copy.")
         val temp = File(outputDir, "${targetFile.name}.tmp")
         try {
             ZipOutputStream(BufferedOutputStream(FileOutputStream(temp))).use { zos ->
