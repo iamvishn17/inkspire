@@ -1091,6 +1091,7 @@ fun WorkspaceScreen(engine: EngineBundle, onExit: () -> Unit) {
         if (recoverable.isNotEmpty() && !recoveryPromptHandled) showRecovery = true
     }
 
+    var showNewDocumentDialog by remember { mutableStateOf(false) }
     var ui by remember { mutableStateOf(WorkspaceUiState()) }
 
     LaunchedEffect(ui.brush) { engine.drawing.setBrush(ui.brush) }
@@ -1134,7 +1135,7 @@ fun WorkspaceScreen(engine: EngineBundle, onExit: () -> Unit) {
 
     val menuActions = remember {
         WorkspaceMenuActions(
-            onNew = { notImplemented() },
+            onNew = { showNewDocumentDialog = true },
             onOpen = { openImage.launch(arrayOf("image/*", "application/zip", "application/octet-stream")) },
             onSave = {
                 scope.launch {
@@ -1263,6 +1264,19 @@ fun WorkspaceScreen(engine: EngineBundle, onExit: () -> Unit) {
             ) {
                 ColorPaletteContent(ui.brush.color) { ui = ui.copy(brush = ui.brush.copy(color = it)) }
             }
+        }
+
+        if (showNewDocumentDialog) {
+            NewDocumentDialog(
+                onDismiss = { showNewDocumentDialog = false },
+                onCreate = { info ->
+                    scope.launch {
+                        val result = runCatching { engine.document.createNew(info) }
+                        toast(result.exceptionOrNull()?.message ?: "New document created")
+                        if (result.isSuccess) showNewDocumentDialog = false
+                    }
+                }
+            )
         }
 
         if (showRecovery && recoverable.isNotEmpty()) {
