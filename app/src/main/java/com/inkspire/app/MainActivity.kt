@@ -1081,6 +1081,13 @@ fun WorkspaceScreen(engine: EngineBundle, onExit: () -> Unit) {
     val autosaveStatus by engine.autosave.status.collectAsState()
     val canUndo by engine.history.canUndo.collectAsState()
     val canRedo by engine.history.canRedo.collectAsState()
+    val recoverable by engine.autosave.recoverable.collectAsState()
+    var showRecovery by remember { mutableStateOf(false) }
+    var recoveryPromptHandled by remember { mutableStateOf(false) }
+
+    LaunchedEffect(recoverable) {
+        if (recoverable.isNotEmpty() && !recoveryPromptHandled) showRecovery = true
+    }
 
     var ui by remember { mutableStateOf(WorkspaceUiState()) }
 
@@ -1248,6 +1255,55 @@ fun WorkspaceScreen(engine: EngineBundle, onExit: () -> Unit) {
             ) {
                 ColorPaletteContent(ui.brush.color) { ui = ui.copy(brush = ui.brush.copy(color = it)) }
             }
+        }
+
+        if (showRecovery && recoverable.isNotEmpty()) {
+            AlertDialog(
+                onDismissRequest = {
+                    showRecovery = false
+                    recoveryPromptHandled = true
+                },
+                title = { Text("Previous Inkspire documents", color = c.onSurface) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("A previous working copy is available. You can reopen it or remove it.", color = c.onSurfaceVar)
+                        recoverable.take(5).forEach { entry ->
+                            Row(
+                                Modifier.fillMaxWidth().background(c.surfaceVar, RoundedCornerShape(8.dp)).padding(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(entry.name, color = c.onSurface, fontWeight = FontWeight.Medium)
+                                    Text("${entry.width} × ${entry.height}", color = c.onSurfaceMuted, fontSize = 11.sp)
+                                }
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        val result = engine.autosave.recover(entry.id)
+                                        toast(result.exceptionOrNull()?.message ?: "Document reopened")
+                                        if (result.isSuccess) {
+                                            showRecovery = false
+                                            recoveryPromptHandled = true
+                                        }
+                                    }
+                                }) { Text("Open", color = c.accent) }
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        engine.autosave.discard(entry.id)
+                                        engine.autosave.refreshRecoverable()
+                                    }
+                                }) { Text("Delete", color = c.danger) }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showRecovery = false
+                        recoveryPromptHandled = true
+                    }) { Text("Later", color = c.accent) }
+                },
+                containerColor = c.surface
+            )
         }
 
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
