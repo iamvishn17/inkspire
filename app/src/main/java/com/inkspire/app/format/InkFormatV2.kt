@@ -1014,6 +1014,14 @@ class InkDocumentV2(
 
     // --- layers --------------------------------------------------------------
 
+    fun updateDocumentMeta(meta: InkDocumentMeta) {
+        require(meta.id == manifest.document.id) { "Document ID is immutable for a working document." }
+        val updated = manifest.copy(document = meta)
+        updated.validate()
+        manifest = updated
+        notifyChange()
+    }
+
     fun layers(): List<InkLayerMeta> = manifest.layers
     fun getLayer(id: String): InkLayerMeta? = layersById[id]
     fun selectedLayerId(): String? = manifest.selectedLayerId
