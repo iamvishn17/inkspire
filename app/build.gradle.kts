@@ -12,8 +12,8 @@ android {
         applicationId = "com.inkspire.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.5.0-deepseek"
+        versionCode = 9
+        versionName = "0.0.7"
     }
 
     buildFeatures { compose = true }
