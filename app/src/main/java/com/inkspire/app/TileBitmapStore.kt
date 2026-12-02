@@ -76,7 +76,10 @@ internal class TileBitmapStore(
         while (y < bitmap.height) {
             val rows = min(rowsPerChunk, bitmap.height - y)
             bitmap.getPixels(pixels, 0, bitmap.width, 0, y, bitmap.width, rows)
-            if (pixels.take(bitmap.width * rows).any { (it ushr 24) != 0 }) return true
+            val pixelCount = bitmap.width * rows
+            for (index in 0 until pixelCount) {
+                if ((pixels[index] ushr 24) != 0) return true
+            }
             y += rows
         }
         return false
