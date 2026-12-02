@@ -428,6 +428,7 @@ private class RasterEngineHost(internal val context: Context) {
     }
 
     suspend fun recover(id: String) {
+        if (dirty.value) persist()
         require(id.matches(Regex("[A-Za-z0-9_-]{1,128}\\.inkwork"))) { "Invalid recovery document ID." }
         val dir = File(documentsRoot, id)
         require(dir.parentFile?.canonicalFile == documentsRoot.canonicalFile && dir.isDirectory) {
