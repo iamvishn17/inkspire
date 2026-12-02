@@ -315,6 +315,40 @@ private class RasterEngineHost(internal val context: Context) {
         }
     }
 
+    fun activeSaveTarget(): String? = activeSaveUri
+    fun setActiveSaveTarget(uri: String) { activeSaveUri = uri }
+
+    suspend fun openImage(uriString: String) {
+        val uri = Uri.parse(uriString)
+        val bitmap = withContext(Dispatchers.IO) { BoundedBitmapDecoder.decode(context, uri) }
+        withContext(Dispatchers.Main.immediate) {
+            val view = requireNotNull(canvas) { "Canvas is not attached." }
+            runCatching { inkDocument?.close() }
+            inkDocument = null
+            activeSaveUri = null
+            formatLayerIds.clear()
+            view.replaceBitmap(bitmap)
+            val size = view.documentSize()
+            current.value = current.value.copy(
+                name = queryDisplayName(uri) ?: current.value.name,
+                width = size.first,
+                height = size.second
+            )
+            changed()
+        }
+    }
+
+    private fun queryDisplayName(uri: Uri): String? =
+        context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0)?.substringBeforeLast('.', cursor.getString(0)) else null
+            }
+
+    suspend fun revertToExternalSave() {
+        val uri = activeSaveUri ?: throw IllegalStateException("This document has no external .ink save point to revert to.")
+        openProject(uri)
+    }
+
     private fun backgroundFromKey(value: String): BackgroundSpec = when (value.lowercase()) {
         "white" -> BackgroundSpec.White
         "transparent" -> BackgroundSpec.Transparent
@@ -472,31 +506,46 @@ private class RasterHistoryController(private val host: RasterEngineHost) : Hist
 private class RasterDocumentController(private val host: RasterEngineHost) : DocumentController {
     override val current: StateFlow<DocumentInfo?> = host.current.asStateFlow()
     override val isDirty: StateFlow<Boolean> = host.dirty.asStateFlow()
+
     override suspend fun createNew(info: DocumentInfo) {
         require(info.width in 1..EngineLimits.MAX_DIMENSION && info.height in 1..EngineLimits.MAX_DIMENSION)
         require(info.width.toLong() * info.height.toLong() <= EngineLimits.MAX_PIXELS)
         host.setDocument(info)
     }
+
     override suspend fun open(uri: String): Result<Unit> = runCatching {
-        val bitmap = BoundedBitmapDecoder.decode(host.context, Uri.parse(uri))
-        host.canvas?.replaceBitmap(bitmap) ?: bitmap.recycle()
-        val size = host.canvas?.documentSize()
-        if (size != null) host.current.value = host.current.value.copy(width = size.first, height = size.second)
-        host.changed()
+        val parsed = Uri.parse(uri)
+        val name = host.context.contentResolver.query(
+            parsed, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null
+        )?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+        val mime = host.context.contentResolver.getType(parsed)
+        if (name?.endsWith(".ink", ignoreCase = true) == true || mime == "application/x-inkspire") {
+            host.openProject(uri)
+        } else {
+            host.openImage(uri)
+        }
     }
-    override suspend fun save(): Result<Unit> = Result.failure(UnsupportedOperationException("Project-file saving is not enabled. Export the artwork as an image instead."))
-    override suspend fun saveAs(uri: String): Result<Unit> = Result.failure(UnsupportedOperationException("Project-file saving is not enabled. Export the artwork as an image instead."))
-    override suspend fun revert(): Result<Unit> = Result.failure(UnsupportedOperationException("There is no saved project state to revert to."))
-    override fun close() { host.dirty.value = false }
+
+    override suspend fun save(): Result<Unit> = runCatching {
+        host.saveToUri(host.activeSaveTarget())
+    }
+
+    override suspend fun saveAs(uri: String): Result<Unit> = runCatching {
+        host.saveToUri(uri)
+        host.setActiveSaveTarget(uri)
+    }
+
+    override suspend fun revert(): Result<Unit> = runCatching { host.revertToExternalSave() }
+    override fun close() { host.scheduleAutosave() }
 }
 
 private class RasterAutosaveController(private val host: RasterEngineHost) : AutosaveController {
     override val status: StateFlow<AutosaveStatus> = host.autosaveStatus.asStateFlow()
-    override val recoverable: StateFlow<List<RecoveryEntry>> = MutableStateFlow<List<RecoveryEntry>>(emptyList()).asStateFlow()
-    override fun scheduleAutosave() { /* In-memory engine only: no false claim of disk autosave. */ }
-    override suspend fun recover(id: String): Result<Unit> = Result.failure(UnsupportedOperationException("Recovery is unavailable without a project-file format."))
-    override suspend fun discard(id: String) {}
-    override fun refreshRecoverable() {}
+    override val recoverable: StateFlow<List<RecoveryEntry>> = host.recoverable.asStateFlow()
+    override fun scheduleAutosave() = host.scheduleAutosave()
+    override suspend fun recover(id: String): Result<Unit> = runCatching { host.recover(id) }
+    override suspend fun discard(id: String) { host.discardRecovery(id) }
+    override fun refreshRecoverable() = host.refreshRecoverable()
 }
 
 private class RasterImportExportController(
