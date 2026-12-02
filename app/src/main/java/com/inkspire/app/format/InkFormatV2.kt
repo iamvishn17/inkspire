@@ -995,9 +995,9 @@ class InkDocumentV2(
                 l.copy(children = l.children?.filter { it != layerId })
             else l
         }
-        val newSelected =
-            if (manifest.selectedLayerId == layerId) newList.lastOrNull()?.id
-            else manifest.selectedLayerId
+        val newSelected = manifest.selectedLayerId?.takeIf { id -> newList.any { it.id == id } }
+            ?: newList.lastOrNull()?.id
+        newList.forEach { layersById[it.id] = it }
         manifest = manifest.copy(layers = newList, selectedLayerId = newSelected)
         notifyChange()
     }
