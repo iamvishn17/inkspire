@@ -529,14 +529,34 @@ private class RasterLayerController(private val host: RasterEngineHost) : LayerC
     override fun select(id: String) { view()?.selectLayer(id.toIntOrNull() ?: return) }
     override fun add(name: String) {
         val v = view() ?: return
+        val previousId = v.selectedLayerKey()
         v.addLayer()
         val id = v.selectedLayerKey().toIntOrNull() ?: return
+        if (id.toString() == previousId) return // Layer limit prevented the add.
         if (name != "New Layer") v.renameLayer(id, name)
         host.changed()
     }
-    override fun duplicate(id: String) { val v = view() ?: return; v.selectLayer(id.toIntOrNull() ?: return); v.duplicateLayer(); host.changed() }
-    override fun delete(id: String) { view()?.selectLayer(id.toIntOrNull() ?: return); view()?.deleteLayer(); host.changed() }
-    override fun rename(id: String, name: String) { view()?.renameLayer(id.toIntOrNull() ?: return, name); host.changed() }
+    override fun duplicate(id: String) {
+        val v = view() ?: return
+        if (layers.value.none { it.id == id }) return
+        v.selectLayer(id.toIntOrNull() ?: return)
+        val previousId = v.selectedLayerKey()
+        v.duplicateLayer()
+        if (v.selectedLayerKey() != previousId) host.changed()
+    }
+    override fun delete(id: String) {
+        val v = view() ?: return
+        if (layers.value.none { it.id == id } || layers.value.size <= 1) return
+        v.selectLayer(id.toIntOrNull() ?: return)
+        v.deleteLayer()
+        host.changed()
+    }
+    override fun rename(id: String, name: String) {
+        val v = view() ?: return
+        if (layers.value.none { it.id == id }) return
+        v.renameLayer(id.toIntOrNull() ?: return, name)
+        host.changed()
+    }
     override fun setVisibility(id: String, visible: Boolean) {
         val v = view() ?: return
         val key = id.toIntOrNull() ?: return
@@ -551,13 +571,14 @@ private class RasterLayerController(private val host: RasterEngineHost) : LayerC
         if (current != locked) v.toggleLayerLock(key)
         host.changed()
     }
-    override fun setOpacity(id: String, opacity: Float) { view()?.setLayerOpacity(id.toIntOrNull() ?: return, opacity); host.changed() }
+    override fun setOpacity(id: String, opacity: Float) { if (layers.value.none { it.id == id }) return; view()?.setLayerOpacity(id.toIntOrNull() ?: return, opacity); host.changed() }
     override fun setBlendMode(id: String, mode: BlendModeId) {
+        if (layers.value.none { it.id == id }) return
         view()?.setLayerBlendMode(id.toIntOrNull() ?: return, mode.name.lowercase())
         host.changed()
     }
-    override fun moveUp(id: String) { view()?.moveLayer(id.toIntOrNull() ?: return, 1); host.changed() }
-    override fun moveDown(id: String) { view()?.moveLayer(id.toIntOrNull() ?: return, -1); host.changed() }
+    override fun moveUp(id: String) { if (layers.value.none { it.id == id }) return; view()?.moveLayer(id.toIntOrNull() ?: return, 1); host.changed() }
+    override fun moveDown(id: String) { if (layers.value.none { it.id == id }) return; view()?.moveLayer(id.toIntOrNull() ?: return, -1); host.changed() }
 }
 
 private class RasterHistoryController(private val host: RasterEngineHost) : HistoryController {
