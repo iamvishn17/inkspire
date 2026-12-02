@@ -324,6 +324,10 @@ class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: I
             }
             committed[layer.id] = changed
         }
+        // Only acknowledge dirty tiles after every layer has been copied.
+        layers.forEach { layer ->
+            committed[layer.id]?.let { layer.tiles.clearExportedTiles(it) }
+        }
         return committed
     }
 
