@@ -188,7 +188,7 @@ internal class TileBitmapStore(
             if (current != null && edit.mayErase && isTransparent(current)) {
                 tiles.remove(k)
                 diskTileKeys.remove(k); diskBacking.remove(k)
-                changedTileKeys.add(k)
+                markChanged(k)
                 current.recycle()
             }
             val afterCopy = tileAt(k)?.copy(Bitmap.Config.ARGB_8888, false)
@@ -342,7 +342,7 @@ internal class TileBitmapStore(
             canvas.translate(-left(tx).toFloat(), -top(ty).toFloat())
             canvas.drawBitmap(source, null, destination, paint)
             canvas.restore()
-            changedTileKeys.add(key(tx, ty))
+            markChanged(key(tx, ty))
         }
     }
 
