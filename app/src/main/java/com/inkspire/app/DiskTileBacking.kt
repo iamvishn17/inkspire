@@ -111,7 +111,7 @@ internal class DiskTileBacking(private val file: File) {
         // Drawing tiles must always be mutable: drawPath() creates a Canvas(tile).
         // Keep a defensive fallback because decoder implementations may not honour
         // mutability for every encoded/configuration combination.
-        if (decoded.isMutable) {
+        return if (decoded.isMutable) {
             decoded
         } else {
             try {
