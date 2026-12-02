@@ -423,8 +423,8 @@ class InkTileStore(
         val file = tileFile(k)
         if (!file.exists()) return null
         val bmp = decode(file) ?: return null
-        cache[k] = bmp
         cacheByteSize += estimateBytes(bmp)
+        cache[k] = bmp
         return bmp
     }
 
@@ -432,7 +432,8 @@ class InkTileStore(
     fun putTile(x: Int, y: Int, bitmap: Bitmap) {
         if (closed) return
         val k = key(x, y)
-        val copy = if (bitmap.isMutable) bitmap else bitmap.copy(Bitmap.Config.ARGB_8888, true)
+        val copy = bitmap.copy(Bitmap.Config.ARGB_8888, true)
+            ?: throw InkFormatException("Could not copy tile into Inkspire storage.")
         cache[k]?.let { cacheByteSize -= estimateBytes(it) }
         cacheByteSize += estimateBytes(copy)
         cache[k] = copy
@@ -492,7 +493,8 @@ class InkTileStore(
             }
             atomicReplace(wal, target)
         } catch (e: Exception) {
-            wal.delete()
+            // Do not delete a possibly complete pending record. Startup recovery
+            // decodes it and either commits it or discards it if it is torn.
             throw InkFormatException("Failed to write tile $k", e)
         }
     }
@@ -518,6 +520,7 @@ class InkTileStore(
 
     @Synchronized
     fun clearCache() {
+        if (!closed) flushDirty()
         cache.clear()
         cacheByteSize = 0L
     }
@@ -959,7 +962,9 @@ object InkCodecV2 {
     /** Pack a working document into a portable .ink ZIP. Crash-safe: temp then atomic move. */
     fun exportToZip(doc: InkDocumentV2, targetFile: File) {
         doc.saveFull() // flush everything before packing
-        val temp = File(targetFile.parentFile ?: doc.workDir, "${targetFile.name}.tmp")
+        val outputDir = targetFile.parentFile ?: doc.workDir
+        check(outputDir.exists() || outputDir.mkdirs()) { "Cannot create export directory." }
+        val temp = File(outputDir, "${targetFile.name}.tmp")
         try {
             ZipOutputStream(BufferedOutputStream(FileOutputStream(temp))).use { zos ->
                 writeFileEntry(zos, "manifest.json", File(doc.workDir, "manifest.json"))
@@ -1063,15 +1068,14 @@ object InkCodecV2 {
 
 object InkCrashRecovery {
     /**
-     * Called on open. Discards incomplete WAL entries and temp files left by
-     * a crash. Completed writes (which went through atomic rename) are intact.
+     * Called before layer stores are opened. Leave WAL records intact: each
+     * InkTileStore replays only complete, decodable records using its codec.
      */
     fun recoverWorkDir(workDir: File) {
         val layersDir = File(workDir, "layers")
         if (layersDir.exists()) {
             layersDir.listFiles()?.forEach { layerDir ->
                 if (!layerDir.isDirectory) return@forEach
-                File(layerDir, "wal").listFiles()?.forEach { it.delete() }
                 File(layerDir, "tiles").listFiles()?.forEach {
                     if (it.name.endsWith(".tmp")) it.delete()
                 }
