@@ -291,8 +291,11 @@ private class RasterEngineHost(internal val context: Context) {
             val output = context.contentResolver.openOutputStream(uri, "w")
                 ?: throw IllegalStateException("Could not open the selected .ink destination.")
             output.use { target ->
-                FileInputStream(temp).use { source -> source.copyTo(target, 64 * 1024) }
+                val copied = FileInputStream(temp).use { source -> source.copyTo(target, 64 * 1024) }
                 target.flush()
+                check(copied == temp.length()) {
+                    "The destination did not accept the complete .ink archive."
+                }
             }
         } finally {
             temp.delete()
