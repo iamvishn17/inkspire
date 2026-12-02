@@ -289,6 +289,7 @@ interface AutosaveController {
     val status: StateFlow<AutosaveStatus>
     val recoverable: StateFlow<List<RecoveryEntry>>
     fun scheduleAutosave()
+    fun flushNow()
     suspend fun recover(id: String): Result<Unit>
     suspend fun discard(id: String)
     fun refreshRecoverable()
@@ -1149,7 +1150,7 @@ fun WorkspaceScreen(engine: EngineBundle, onExit: () -> Unit) {
                     toast(result.exceptionOrNull()?.message ?: "Reverted to saved project")
                 }
             },
-            onClose = onExit,
+            onClose = { engine.autosave.flushNow(); onExit() },
             onImport = { importLayer.launch(arrayOf("image/*")) }, onExport = { exportPng.launch("Inkspire.png") },
             onUndo = { engine.history.undo() }, onRedo = { engine.history.redo() },
             onFill = { engine.drawing.fillCanvas(ui.brush.color); toast("Fill applied") },
@@ -1530,10 +1531,13 @@ private fun PrefRow(label: String, onClick: () -> Unit) {
 // ============================================================================
 
 class MainActivity : ComponentActivity() {
+    private var engineBundle: EngineBundle? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val engine: EngineBundle = RasterEngineBundle(this).bundle
+        engineBundle = engine
         setContent {
             InkspireTheme(darkTheme = true) {
                 Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
@@ -1541,5 +1545,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStop() {
+        engineBundle?.autosave?.flushNow()
+        super.onStop()
     }
 }
