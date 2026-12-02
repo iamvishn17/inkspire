@@ -581,9 +581,18 @@ private class RasterImportExportController(
         if (format != ExportFormat.Png) return export(uri, format, quality) { it.snapshot() }
         return runCatching {
             val view = requireNotNull(host.canvas) { "Canvas is not attached." }
-            val output = context.contentResolver.openOutputStream(Uri.parse(uri), "w")
-                ?: throw IllegalStateException("Could not open destination.")
-            output.use { TiledPngExporter.write(view, it, includeBackground, context.cacheDir) }
+            val staged = withContext(Dispatchers.Main.immediate) {
+                TiledPngExporter.stage(view, includeBackground, context.cacheDir)
+            }
+            try {
+                withContext(Dispatchers.IO) {
+                    val output = context.contentResolver.openOutputStream(Uri.parse(uri), "w")
+                        ?: throw IllegalStateException("Could not open destination.")
+                    output.use { TiledPngExporter.encode(staged, it) }
+                }
+            } finally {
+                withContext(Dispatchers.IO) { TiledPngExporter.discard(staged) }
+            }
         }
     }
 
