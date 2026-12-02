@@ -159,6 +159,7 @@ private class RasterEngineHost(internal val context: Context) {
     fun flushAutosaveNow() {
         autosaveJob?.cancel()
         autosaveJob = scope.launch {
+            canvas?.finishActiveStrokeForSave()
             runCatching { persist() }.onFailure {
                 autosaveStatus.value = AutosaveStatus.Unsaved
             }
