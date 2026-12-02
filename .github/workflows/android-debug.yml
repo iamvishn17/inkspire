@@ -2,7 +2,7 @@ name: Build Inkspire 0.0.7.6 debug APK
 
 on:
   push:
-    branches: [ "disk-backed-engine", "sentinel-0.0.7.6" ]
+    branches: [ "disk-backed-engine", "sentinel-export-diagnostics" ]
   workflow_dispatch:
 
 jobs:
