@@ -9,6 +9,26 @@ import androidx.compose.ui.graphics.toArgb
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.util.UUID
+import com.inkspire.app.format.InkCodecV2
+import com.inkspire.app.format.InkDocumentMeta
+import com.inkspire.app.format.InkDocumentV2
+import com.inkspire.app.format.InkFormat
+import com.inkspire.app.format.InkLayerMeta
+import com.inkspire.app.format.InkManifest
+import com.inkspire.app.format.InkRenderingMeta
 
 /**
  * Adapter between the DeepSeek workspace contracts and the extracted legacy
@@ -39,17 +59,30 @@ private class RasterEngineHost(internal val context: Context) {
     val dirty = MutableStateFlow(false)
     val autosaveStatus = MutableStateFlow(AutosaveStatus.Saved)
     val current = MutableStateFlow(DocumentInfo("Untitled", 2000, 2000, "px", 300, BackgroundSpec.White))
+    val recoverable = MutableStateFlow<List<RecoveryEntry>>(emptyList())
+
+    private val documentsRoot = File(context.filesDir, "inkspire/documents")
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val saveMutex = Mutex()
+    private var autosaveJob: Job? = null
+    private var inkDocument: InkDocumentV2? = null
+    private val formatLayerIds = linkedMapOf<Int, String>()
+    private var activeSaveUri: String? = null
+    private var mutationGeneration = 0L
+
+    init {
+        check(documentsRoot.exists() || documentsRoot.mkdirs()) { "Cannot create Inkspire document storage." }
+        refreshRecoverable()
+    }
 
     fun attach(view: InkCanvasView) {
         if (canvas === view) return
         canvas = view
         val doc = current.value
-        view.resetDocument(doc.width, doc.height, backgroundKey(doc.background))
         view.onLayersChanged = { updateLayers(it) }
+        view.resetDocument(doc.width, doc.height, backgroundKey(doc.background))
         view.onContentChanged = {
-            dirty.value = true
-            autosaveStatus.value = AutosaveStatus.Unsaved
-            refreshHistory()
+            changed()
             view.syncLayersUi()
         }
         view.syncLayersUi()
@@ -57,6 +90,9 @@ private class RasterEngineHost(internal val context: Context) {
     }
 
     fun updateLayers(source: List<LayerUiState>) {
+        val activeIds = source.map { it.id }.toSet()
+        formatLayerIds.keys.retainAll(activeIds)
+        source.forEach { state -> formatLayerIds.getOrPut(state.id) { UUID.randomUUID().toString() } }
         layers.value = source.map {
             LayerInfo(it.id.toString(), it.name, it.visible, it.locked, it.opacity, blendMode(it.blendMode))
         }
@@ -69,17 +105,270 @@ private class RasterEngineHost(internal val context: Context) {
     }
 
     fun setDocument(info: DocumentInfo) {
+        autosaveJob?.cancel()
+        runCatching { inkDocument?.close() }
+        inkDocument = null
+        activeSaveUri = null
+        formatLayerIds.clear()
         current.value = info
         canvas?.resetDocument(info.width, info.height, backgroundKey(info.background))
         dirty.value = false
         autosaveStatus.value = AutosaveStatus.Saved
         refreshHistory()
+        canvas?.syncLayersUi()
+        refreshRecoverable()
     }
 
     fun changed() {
+        mutationGeneration++
         dirty.value = true
         autosaveStatus.value = AutosaveStatus.Unsaved
         refreshHistory()
+        scheduleAutosave()
+    }
+
+    fun scheduleAutosave() {
+        autosaveJob?.cancel()
+        autosaveJob = scope.launch {
+            delay(700)
+            runCatching { persist() }.onFailure {
+                autosaveStatus.value = AutosaveStatus.Unsaved
+            }
+        }
+    }
+
+    private fun makeLayerMetadata(view: InkCanvasView): Pair<List<InkLayerMeta>, String?> {
+        val states = view.layerUiState()
+        val metas = states.map { state ->
+            InkLayerMeta(
+                id = formatLayerIds.getOrPut(state.id) { UUID.randomUUID().toString() },
+                type = "raster",
+                name = state.name,
+                visible = state.visible,
+                opacity = state.opacity,
+                blendMode = state.blendMode,
+                locked = state.locked
+            )
+        }
+        val selected = states.firstOrNull { it.selected }?.let { formatLayerIds[it.id] }
+        return metas to selected
+    }
+
+    private fun ensureInkDocument(view: InkCanvasView): InkDocumentV2 {
+        val (layerMetadata, selectedFormatId) = makeLayerMetadata(view)
+        val existing = inkDocument
+        if (existing != null) {
+            existing.updateDocumentMeta(
+                existing.manifest.document.copy(
+                    name = current.value.name,
+                    width = view.documentSize().first,
+                    height = view.documentSize().second,
+                    unit = current.value.unit,
+                    dpi = current.value.dpi,
+                    background = view.documentBackground()
+                )
+            )
+            existing.syncLayerMetadata(layerMetadata, selectedFormatId)
+            return existing
+        }
+
+        val size = view.documentSize()
+        val metadata = InkDocumentMeta(
+            id = UUID.randomUUID().toString(),
+            name = current.value.name,
+            width = size.first,
+            height = size.second,
+            unit = current.value.unit,
+            dpi = current.value.dpi,
+            background = view.documentBackground()
+        )
+        val manifest = InkManifest(
+            document = metadata,
+            rendering = InkRenderingMeta(tileCodec = InkFormat.TILE_CODEC_PNG),
+            layers = layerMetadata,
+            selectedLayerId = selectedFormatId
+        )
+        return InkCodecV2.createFromManifest(documentsRoot, manifest).also { inkDocument = it }
+    }
+
+    /**
+     * Serialize only dirty canvas tiles. Each tile is copied, committed to the
+     * document store, and released before the next tile is visited.
+     */
+    suspend fun persist() = saveMutex.withLock {
+        val view = withContext(Dispatchers.Main.immediate) {
+            requireNotNull(canvas) { "Canvas is not attached." }
+        }
+        val snapshot = withContext(Dispatchers.Main.immediate) {
+            val generation = mutationGeneration
+            val doc = ensureInkDocument(view)
+            val changedTiles = view.exportChangedTilesTo(doc, formatLayerIds.toMap())
+            Triple(doc, changedTiles, generation)
+        }
+        autosaveStatus.value = AutosaveStatus.Saving
+        try {
+            withContext(Dispatchers.IO) { snapshot.first.saveIncremental() }
+        } catch (error: Throwable) {
+            withContext(Dispatchers.Main.immediate) {
+                view.requeueChangedTiles(snapshot.second)
+                dirty.value = true
+                autosaveStatus.value = AutosaveStatus.Unsaved
+            }
+            throw error
+        }
+        withContext(Dispatchers.Main.immediate) {
+            if (mutationGeneration == snapshot.third) {
+                dirty.value = false
+                autosaveStatus.value = AutosaveStatus.Saved
+            } else {
+                dirty.value = true
+                autosaveStatus.value = AutosaveStatus.Unsaved
+                scheduleAutosave()
+            }
+            refreshRecoverable()
+        }
+    }
+
+    suspend fun saveToUri(uri: String?) = saveMutex.withLock {
+        val view = withContext(Dispatchers.Main.immediate) {
+            requireNotNull(canvas) { "Canvas is not attached." }
+        }
+        val snapshot = withContext(Dispatchers.Main.immediate) {
+            val generation = mutationGeneration
+            val doc = ensureInkDocument(view)
+            val changedTiles = view.exportChangedTilesTo(doc, formatLayerIds.toMap())
+            Triple(doc, changedTiles, generation)
+        }
+        try {
+            withContext(Dispatchers.IO) {
+                snapshot.first.saveIncremental()
+                if (uri != null) exportDocumentToUri(snapshot.first, uri)
+            }
+        } catch (error: Throwable) {
+            withContext(Dispatchers.Main.immediate) {
+                view.requeueChangedTiles(snapshot.second)
+                dirty.value = true
+                autosaveStatus.value = AutosaveStatus.Unsaved
+            }
+            throw error
+        }
+        withContext(Dispatchers.Main.immediate) {
+            if (mutationGeneration == snapshot.third) {
+                dirty.value = false
+                autosaveStatus.value = AutosaveStatus.Saved
+            } else {
+                dirty.value = true
+                autosaveStatus.value = AutosaveStatus.Unsaved
+                scheduleAutosave()
+            }
+            refreshRecoverable()
+        }
+    }
+
+    private fun exportDocumentToUri(document: InkDocumentV2, uriString: String) {
+        val temp = File(context.cacheDir, "inkspire-export-${UUID.randomUUID()}.ink")
+        try {
+            InkCodecV2.exportToZip(document, temp)
+            val uri = Uri.parse(uriString)
+            val output = context.contentResolver.openOutputStream(uri, "w")
+                ?: throw IllegalStateException("Could not open the selected .ink destination.")
+            output.use { target ->
+                FileInputStream(temp).use { source -> source.copyTo(target, 64 * 1024) }
+                target.flush()
+            }
+        } finally {
+            temp.delete()
+        }
+    }
+
+    suspend fun openProject(uriString: String) {
+        val uri = Uri.parse(uriString)
+        val archive = File(context.cacheDir, "inkspire-import-${UUID.randomUUID()}.ink")
+        val imported = try {
+            withContext(Dispatchers.IO) {
+                val input = context.contentResolver.openInputStream(uri)
+                    ?: throw IllegalStateException("Could not read the selected .ink file.")
+                input.use { source -> FileOutputStream(archive).use { target -> source.copyTo(target, 64 * 1024); target.fd.sync() } }
+                val workDir = File(documentsRoot, "opened-${UUID.randomUUID()}.inkwork")
+                InkCodecV2.importFromZip(archive, workDir)
+            }
+        } finally {
+            archive.delete()
+        }
+        withContext(Dispatchers.Main.immediate) {
+            val view = requireNotNull(canvas) { "Canvas is not attached." }
+            runCatching { inkDocument?.close() }
+            val mapping = view.loadInkDocument(imported)
+            formatLayerIds.clear()
+            mapping.forEach { (formatId, canvasId) -> formatLayerIds[canvasId] = formatId }
+            inkDocument = imported
+            val meta = imported.manifest.document
+            current.value = DocumentInfo(
+                meta.name, meta.width, meta.height, meta.unit, meta.dpi, backgroundFromKey(meta.background)
+            )
+            activeSaveUri = uriString
+            dirty.value = false
+            autosaveStatus.value = AutosaveStatus.Saved
+            view.syncLayersUi()
+            refreshHistory()
+            refreshRecoverable()
+        }
+    }
+
+    private fun backgroundFromKey(value: String): BackgroundSpec = when (value.lowercase()) {
+        "white" -> BackgroundSpec.White
+        "transparent" -> BackgroundSpec.Transparent
+        else -> BackgroundSpec.Hex(android.graphics.Color.parseColor(value).toLong() and 0xffffffffL)
+    }
+
+    fun refreshRecoverable() {
+        scope.launch(Dispatchers.IO) {
+            val activePath = inkDocument?.workDir?.absolutePath
+            val entries = documentsRoot.listFiles()
+                ?.filter { it.isDirectory && it.name.endsWith(InkFormat.WORK_DIR_SUFFIX) && it.absolutePath != activePath }
+                ?.mapNotNull { dir ->
+                    runCatching {
+                        val doc = InkCodecV2.openWorkDir(dir)
+                        val meta = doc.manifest.document
+                        val modified = dir.walkTopDown().filter { it.isFile }.maxOfOrNull { it.lastModified() } ?: dir.lastModified()
+                        doc.close()
+                        RecoveryEntry(dir.name, meta.name, modified, meta.width, meta.height)
+                    }.getOrNull()
+                }?.sortedByDescending { it.modifiedAt } ?: emptyList()
+            withContext(Dispatchers.Main.immediate) { recoverable.value = entries }
+        }
+    }
+
+    suspend fun recover(id: String) {
+        val dir = File(documentsRoot, id)
+        require(dir.parentFile?.canonicalFile == documentsRoot.canonicalFile && dir.isDirectory) {
+            "Recovery document was not found."
+        }
+        val doc = withContext(Dispatchers.IO) { InkCodecV2.openWorkDir(dir) }
+        withContext(Dispatchers.Main.immediate) {
+            val view = requireNotNull(canvas) { "Canvas is not attached." }
+            runCatching { inkDocument?.close() }
+            val mapping = view.loadInkDocument(doc)
+            formatLayerIds.clear()
+            mapping.forEach { (formatId, canvasId) -> formatLayerIds[canvasId] = formatId }
+            inkDocument = doc
+            val meta = doc.manifest.document
+            current.value = DocumentInfo(meta.name, meta.width, meta.height, meta.unit, meta.dpi, backgroundFromKey(meta.background))
+            activeSaveUri = null
+            dirty.value = false
+            autosaveStatus.value = AutosaveStatus.Saved
+            view.syncLayersUi()
+            refreshHistory()
+            refreshRecoverable()
+        }
+    }
+
+    suspend fun discardRecovery(id: String) {
+        val dir = File(documentsRoot, id)
+        require(dir.parentFile?.canonicalFile == documentsRoot.canonicalFile) { "Invalid recovery path." }
+        if (dir.absolutePath == inkDocument?.workDir?.absolutePath) return
+        withContext(Dispatchers.IO) { dir.deleteRecursively() }
+        refreshRecoverable()
     }
 
     private fun blendMode(value: String): BlendModeId = when (value.lowercase()) {
