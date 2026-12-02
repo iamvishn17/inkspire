@@ -139,6 +139,15 @@ private class RasterEngineHost(internal val context: Context) {
         }
     }
 
+    fun flushAutosaveNow() {
+        autosaveJob?.cancel()
+        autosaveJob = scope.launch {
+            runCatching { persist() }.onFailure {
+                autosaveStatus.value = AutosaveStatus.Unsaved
+            }
+        }
+    }
+
     private fun makeLayerMetadata(view: InkCanvasView): Pair<List<InkLayerMeta>, String?> {
         val states = view.layerUiState()
         val metas = states.map { state ->
@@ -576,6 +585,7 @@ private class RasterAutosaveController(private val host: RasterEngineHost) : Aut
     override val status: StateFlow<AutosaveStatus> = host.autosaveStatus.asStateFlow()
     override val recoverable: StateFlow<List<RecoveryEntry>> = host.recoverable.asStateFlow()
     override fun scheduleAutosave() = host.scheduleAutosave()
+    override fun flushNow() = host.flushAutosaveNow()
     override suspend fun recover(id: String): Result<Unit> = runCatching { host.recover(id) }
     override suspend fun discard(id: String) { host.discardRecovery(id) }
     override fun refreshRecoverable() = host.refreshRecoverable()
