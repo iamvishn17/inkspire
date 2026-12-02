@@ -27,6 +27,7 @@ internal class TileEditTransaction internal constructor() {
     internal val before = LinkedHashMap<Long, Bitmap?>()
     internal var completed = false
     internal var historyDisabled = false
+    internal var mayErase = false
     internal var snapshotBytes = 0L
 }
 
@@ -69,10 +70,14 @@ internal class TileBitmapStore(
     private fun hasVisiblePixels(bitmap: Bitmap): Boolean {
         // Scan one row at a time instead of allocating a full tile-sized IntArray
         // (1 MiB for a 512px ARGB tile) during stroke finalization/import.
-        val row = IntArray(bitmap.width)
-        for (y in 0 until bitmap.height) {
-            bitmap.getPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)
-            if (row.any { (it ushr 24) != 0 }) return true
+        val rowsPerChunk = 32
+        val pixels = IntArray(bitmap.width * min(rowsPerChunk, bitmap.height))
+        var y = 0
+        while (y < bitmap.height) {
+            val rows = min(rowsPerChunk, bitmap.height - y)
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, y, bitmap.width, rows)
+            if (pixels.take(bitmap.width * rows).any { (it ushr 24) != 0 }) return true
+            y += rows
         }
         return false
     }
@@ -184,7 +189,7 @@ internal class TileBitmapStore(
         var afterBytes = edit.snapshotBytes
         edit.before.keys.forEach { k ->
             val current = tileAt(k)
-            if (current != null && isTransparent(current)) {
+            if (current != null && edit.mayErase && isTransparent(current)) {
                 tiles.remove(k)
                 compressedTiles.remove(k)
                 current.recycle()
@@ -242,6 +247,7 @@ internal class TileBitmapStore(
         val maxY = floor(bounds.bottom.coerceAtMost(height - 1f) / tileSize).toInt()
         if (maxX < minX || maxY < minY) return
 
+        if (edit != null && paint.xfermode != null) edit.mayErase = true
         for (ty in minY..maxY) for (tx in minX..maxX) {
             val tileKey = key(tx, ty)
             if (edit != null) captureBefore(edit, tileKey)
