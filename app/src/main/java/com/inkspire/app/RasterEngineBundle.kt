@@ -395,7 +395,12 @@ private class RasterEngineHost(internal val context: Context) {
 
     suspend fun revertToExternalSave() {
         val uri = activeSaveUri ?: throw IllegalStateException("This document has no external .ink save point to revert to.")
+        val previousWorkDir = inkDocument?.workDir
         openProject(uri)
+        if (previousWorkDir != null && previousWorkDir != inkDocument?.workDir) {
+            withContext(Dispatchers.IO) { previousWorkDir.deleteRecursively() }
+            refreshRecoverable()
+        }
     }
 
     private fun backgroundFromKey(value: String): BackgroundSpec = when (value.lowercase()) {
