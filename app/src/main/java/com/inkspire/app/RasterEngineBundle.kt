@@ -189,9 +189,7 @@ private class RasterDocumentController(private val host: RasterEngineHost) : Doc
         host.setDocument(info)
     }
     override suspend fun open(uri: String): Result<Unit> = runCatching {
-        val bitmap = host.context.contentResolver.openInputStream(Uri.parse(uri)).use { stream ->
-            requireNotNull(BitmapFactory.decodeStream(stream)) { "Unsupported or unreadable image." }
-        }
+        val bitmap = BoundedBitmapDecoder.decode(host.context, Uri.parse(uri))
         host.canvas?.replaceBitmap(bitmap) ?: bitmap.recycle()
         val size = host.canvas?.documentSize()
         if (size != null) host.current.value = host.current.value.copy(width = size.first, height = size.second)
@@ -244,9 +242,7 @@ private class RasterImportExportController(
 }
 
 private suspend fun RasterEngineHost.runImport(uri: String, asLayer: Boolean): Result<Unit> = runCatching {
-    val bitmap = context.contentResolver.openInputStream(Uri.parse(uri)).use { stream ->
-        requireNotNull(BitmapFactory.decodeStream(stream)) { "Unsupported or unreadable image." }
-    }
+    val bitmap = BoundedBitmapDecoder.decode(context, Uri.parse(uri))
     val view = requireNotNull(canvas) { "Canvas is not attached." }
     if (asLayer) view.mergeBitmap(bitmap) else view.replaceBitmap(bitmap)
     val size = view.documentSize()
