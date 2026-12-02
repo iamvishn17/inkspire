@@ -203,6 +203,19 @@ data class InkManifest(
             if (layer.parentId != null && layers.none { it.id == layer.parentId && it.type == "group" })
                 throw InkValidationException("Layer parent must be an existing group")
         }
+        layers.forEach { layer ->
+            if (layer.type != "group" && layer.children != null)
+                throw InkValidationException("Only group layers may contain children")
+            if (layer.children != null && layer.children.any { child -> layers.firstOrNull { it.id == child }?.parentId != layer.id })
+                throw InkValidationException("Group child references are inconsistent")
+            var ancestor = layer.parentId
+            val visited = HashSet<String>()
+            while (ancestor != null) {
+                if (ancestor == layer.id || !visited.add(ancestor))
+                    throw InkValidationException("Layer hierarchy contains a cycle")
+                ancestor = layers.firstOrNull { it.id == ancestor }?.parentId
+            }
+        }
         if (selectedLayerId != null && ids.none { it == selectedLayerId })
             throw InkValidationException("selectedLayerId does not match a layer")
     }
@@ -942,6 +955,7 @@ class InkDocumentV2(
             }
         } else newList
 
+        finalList.forEach { layersById[it.id] = it }
         manifest = manifest.copy(layers = finalList, selectedLayerId = meta.id)
         notifyChange()
         return meta
@@ -1038,10 +1052,10 @@ class InkDocumentV2(
         val clamped = newIndex.coerceIn(0, newList.size)
         val updated = layer.copy(parentId = newParentId)
         newList.add(clamped, updated)
-        val adjusted = newList.map { candidate ->
+        val adjusted = if (layer.parentId == newParentId) newList else newList.map { candidate ->
             when (candidate.id) {
                 layer.parentId -> if (candidate.children != null) candidate.copy(children = candidate.children.filterNot { it == layerId }) else candidate
-                newParentId -> candidate.copy(children = (candidate.children ?: emptyList()) + layerId)
+                newParentId -> candidate.copy(children = (candidate.children ?: emptyList()).filterNot { it == layerId } + layerId)
                 else -> candidate
             }
         }
