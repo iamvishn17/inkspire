@@ -131,11 +131,19 @@ private class RasterEngineHost(internal val context: Context) {
     }
 
     fun scheduleAutosave() {
-        autosaveJob?.cancel()
+        // Do not debounce forever during continuous drawing. Start one coalesced
+        // worker that checkpoints after the idle delay, then periodically while
+        // the document remains dirty.
+        if (autosaveJob?.isActive == true) return
         autosaveJob = scope.launch {
             delay(700)
-            runCatching { persist() }.onFailure {
-                autosaveStatus.value = AutosaveStatus.Unsaved
+            while (dirty.value) {
+                val result = runCatching { persist() }
+                if (result.isFailure) {
+                    autosaveStatus.value = AutosaveStatus.Unsaved
+                    break
+                }
+                if (dirty.value) delay(1_500)
             }
         }
     }
