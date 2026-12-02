@@ -58,6 +58,7 @@ internal class TileBitmapStore(
     }
 
     private fun key(x: Int, y: Int): Long = (y.toLong() shl 32) or (x.toLong() and 0xffffffffL)
+    private fun markChanged(tileKey: Long) { markChanged(tileKey) }
     private fun tileX(key: Long): Int = (key and 0xffffffffL).toInt()
     private fun tileY(key: Long): Int = (key ushr 32).toInt()
     private fun left(x: Int) = x * tileSize
@@ -126,7 +127,7 @@ internal class TileBitmapStore(
         val expectedHeight = min(tileSize.toLong(), height.toLong() - tileTop).toInt()
         require(bitmap.width == expectedWidth && bitmap.height == expectedHeight)
         val k = key(tileX, tileY)
-        changedTileKeys.add(k)
+        markChanged(k)
         tiles.remove(k)?.let { if (!it.isRecycled) it.recycle() }
         diskTileKeys.remove(k); diskBacking.remove(k)
         if (hasVisiblePixels(bitmap)) {
@@ -286,7 +287,7 @@ internal class TileBitmapStore(
             if (isTransparent(tile)) {
                 tiles.remove(key)
                 diskTileKeys.remove(key); diskBacking.remove(key)
-                changedTileKeys.add(key)
+                markChanged(key)
                 if (!tile.isRecycled) tile.recycle()
             }
         }
@@ -295,7 +296,7 @@ internal class TileBitmapStore(
     fun clear(edit: TileEditTransaction? = null) {
         val existing = (tiles.keys + diskTileKeys).distinct()
         if (edit != null) existing.forEach { captureBefore(edit, it) }
-        changedTileKeys.addAll(existing)
+        existing.forEach(::markChanged)
         clearTileContents()
     }
 
@@ -451,6 +452,31 @@ internal class TileBitmapStore(
             val copy = tile?.copy(Bitmap.Config.ARGB_8888, false)
             block(tileX(k), tileY(k), copy)
         }
+    }
+
+    /**
+     * Copies changed tiles to the durable format store one at a time. The callback
+     * must finish accepting a tile before this method continues. Null is a
+     * tombstone for a tile that was erased. Dirty markers are cleared only after
+     * every callback succeeds; callers can requeue the returned coordinates if
+     * the later manifest/flush commit fails.
+     */
+    internal fun exportChangedTiles(block: (tileX: Int, tileY: Int, bitmapCopy: Bitmap?) -> Unit): List<Pair<Int, Int>> {
+        val keys = changedTileKeys.toList()
+        keys.forEach { k ->
+            val copy = tileAt(k)?.copy(Bitmap.Config.ARGB_8888, false)
+            try {
+                block(tileX(k), tileY(k), copy)
+            } finally {
+                if (copy != null && !copy.isRecycled) copy.recycle()
+            }
+        }
+        changedTileKeys.removeAll(keys.toSet())
+        return keys.map { tileX(it) to tileY(it) }
+    }
+
+    internal fun requeueChangedTiles(coords: Collection<Pair<Int, Int>>) {
+        coords.forEach { (x, y) -> markChanged(key(x, y)) }
     }
 
     internal fun clearChangedTiles() { changedTileKeys.clear() }
