@@ -577,8 +577,15 @@ private class RasterImportExportController(
     override suspend fun importAsNewDocument(uri: String): Result<Unit> = host.runImport(uri, asLayer = false)
     override suspend fun importAsLayer(uri: String): Result<Unit> = host.runImport(uri, asLayer = true)
 
-    override suspend fun exportFullImage(format: ExportFormat, uri: String, includeBackground: Boolean, quality: Int): Result<Unit> =
-        export(uri, format, quality) { it.snapshot() }
+    override suspend fun exportFullImage(format: ExportFormat, uri: String, includeBackground: Boolean, quality: Int): Result<Unit> {
+        if (format != ExportFormat.Png) return export(uri, format, quality) { it.snapshot() }
+        return runCatching {
+            val view = requireNotNull(host.canvas) { "Canvas is not attached." }
+            val output = context.contentResolver.openOutputStream(Uri.parse(uri), "w")
+                ?: throw IllegalStateException("Could not open destination.")
+            output.use { TiledPngExporter.write(view, it, includeBackground, context.cacheDir) }
+        }
+    }
 
     override suspend fun exportCurrentLayer(format: ExportFormat, uri: String, includeBackground: Boolean, quality: Int): Result<Unit> =
         export(uri, format, quality) { it.currentLayerBitmap() }
