@@ -551,6 +551,8 @@ class InkTileStore(
                 fos.fd.sync()
             }
             atomicReplace(wal, target)
+        } catch (e: InkFormatException) {
+            throw e
         } catch (e: Exception) {
             // Do not delete a possibly complete pending record. Startup recovery
             // decodes it and either commits it or discards it if it is torn.
