@@ -32,7 +32,8 @@ fun ProfileHubDialog(
     onDismiss: () -> Unit,
     onPreferences: () -> Unit,
     onDiagnostics: () -> Unit,
-    onCrashLogs: () -> Unit
+    onCrashLogs: () -> Unit,
+    onExportDiagnostics: () -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -44,6 +45,8 @@ fun ProfileHubDialog(
                 Text("Diagnostics & Sentinel", modifier = Modifier.fillMaxWidth().clickable { onDiagnostics() }.padding(vertical = 12.dp))
                 HorizontalDivider()
                 Text("Crash logs", modifier = Modifier.fillMaxWidth().clickable { onCrashLogs() }.padding(vertical = 12.dp))
+                HorizontalDivider()
+                Text("Export diagnostics ZIP", modifier = Modifier.fillMaxWidth().clickable { onExportDiagnostics() }.padding(vertical = 12.dp))
                 HorizontalDivider()
                 Text("Diagnostic data is stored in Inkspire's private app storage.")
             }
