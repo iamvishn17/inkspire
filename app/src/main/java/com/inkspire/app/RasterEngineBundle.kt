@@ -141,6 +141,9 @@ private class RasterEngineHost(internal val context: Context) {
     }
 
     fun scheduleAutosave() {
+        // Externally linked documents are manually saved. Their working tile
+        // store remains available, but it is not periodically checkpointed.
+        if (activeSaveUri != null) return
         // Do not debounce forever during continuous drawing. Start one coalesced
         // worker that checkpoints after the idle delay, then periodically while
         // the document remains dirty.
@@ -159,6 +162,7 @@ private class RasterEngineHost(internal val context: Context) {
     }
 
     fun flushAutosaveNow() {
+        if (activeSaveUri != null) return
         autosaveJob?.cancel()
         autosaveJob = scope.launch {
             canvas?.finishActiveStrokeForSave()
@@ -433,38 +437,48 @@ private class RasterEngineHost(internal val context: Context) {
     }
 
     private fun refreshLibraryFromDisk() {
-        val activePath = inkDocument?.workDir?.absolutePath
-        val internalEntries = documentsRoot.listFiles()
-            ?.filter { it.isDirectory && it.name.endsWith(InkFormat.WORK_DIR_SUFFIX) }
-            ?.mapNotNull { dir ->
-                runCatching {
-                    val doc = InkCodecV2.openWorkDir(dir)
-                    val meta = doc.manifest.document
-                    val modified = File(dir, "manifest.json").lastModified().takeIf { it > 0L } ?: dir.lastModified()
-                    doc.close()
-                    if (activeSaveUri != null && dir.absolutePath == activePath) null
-                    else LibraryEntry(dir.name, meta.name, meta.width, meta.height, modified, null, true)
-                }.getOrNull()
-            } ?: emptyList()
-
-        val externalEntries = runCatching {
-            val array = org.json.JSONArray(libraryPrefs.getString("external_documents", "[]") ?: "[]")
-            (0 until array.length()).mapNotNull { index ->
-                val item = array.optJSONObject(index) ?: return@mapNotNull null
-                val uri = item.optString("uri").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                LibraryEntry(
-                    id = "external-" + uri.hashCode().toUInt().toString(16),
-                    name = item.optString("name", "Untitled"),
-                    width = item.optInt("width", 0),
-                    height = item.optInt("height", 0),
-                    modifiedAt = item.optLong("modifiedAt", 0L),
-                    uri = uri,
-                    isInternal = false
-                )
+        scope.launch {
+            val (activePath, hasExternalTarget) = withContext(Dispatchers.Main.immediate) {
+                inkDocument?.workDir?.absolutePath to (activeSaveUri != null)
             }
-        }.getOrDefault(emptyList())
-
-        library.value = (internalEntries + externalEntries).distinctBy { it.id }.sortedByDescending { it.modifiedAt }
+            val internalEntries = withContext(Dispatchers.IO) {
+                documentsRoot.listFiles()
+                    ?.filter { it.isDirectory && it.name.endsWith(InkFormat.WORK_DIR_SUFFIX) }
+                    ?.mapNotNull { dir ->
+                        runCatching {
+                            val doc = InkCodecV2.openWorkDir(dir)
+                            val meta = doc.manifest.document
+                            val modified = File(dir, "manifest.json").lastModified().takeIf { it > 0L } ?: dir.lastModified()
+                            doc.close()
+                            if (hasExternalTarget && dir.absolutePath == activePath) null
+                            else LibraryEntry(dir.name, meta.name, meta.width, meta.height, modified, null, true)
+                        }.getOrNull()
+                    } ?: emptyList()
+            }
+            val externalEntries = withContext(Dispatchers.IO) {
+                runCatching {
+                    val array = org.json.JSONArray(libraryPrefs.getString("external_documents", "[]") ?: "[]")
+                    (0 until array.length()).mapNotNull { index ->
+                        val item = array.optJSONObject(index) ?: return@mapNotNull null
+                        val uri = item.optString("uri").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                        LibraryEntry(
+                            id = "external-" + uri.hashCode().toUInt().toString(16),
+                            name = item.optString("name", "Untitled"),
+                            width = item.optInt("width", 0),
+                            height = item.optInt("height", 0),
+                            modifiedAt = item.optLong("modifiedAt", 0L),
+                            uri = uri,
+                            isInternal = false
+                        )
+                    }
+                }.getOrDefault(emptyList())
+            }
+            withContext(Dispatchers.Main.immediate) {
+                library.value = (internalEntries + externalEntries)
+                    .distinctBy { it.id }
+                    .sortedByDescending { it.modifiedAt }
+            }
+        }
     }
 
     fun rememberExternalDocument(uri: String) {
