@@ -85,8 +85,10 @@ private class RasterEngineHost(internal val context: Context) {
 
     private fun cleanupPreviousProcessWorkingCopy() {
         val previousPid = projectPrefs.getInt("active_work_pid", -1)
+        val currentPid = android.os.Process.myPid()
+        if (previousPid == currentPid) return
         val previousPath = projectPrefs.getString("active_work_dir", null)
-        if (previousPid != -1 && previousPid != android.os.Process.myPid() && !previousPath.isNullOrBlank()) {
+        if (previousPid != -1 && !previousPath.isNullOrBlank()) {
             runCatching {
                 val candidate = File(previousPath).canonicalFile
                 require(candidate.parentFile == documentsRoot.canonicalFile)
