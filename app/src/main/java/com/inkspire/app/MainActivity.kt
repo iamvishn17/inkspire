@@ -448,12 +448,28 @@ object Routes {
 @Composable
 fun InkspireNavHost(engine: EngineBundle) {
     val nav = rememberNavController()
+    val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     NavHost(navController = nav, startDestination = Routes.HOME) {
         composable(Routes.HOME) {
-            val scope = rememberCoroutineScope()
             HomeScreen(engine = engine, onOpenWorkspace = { info ->
                 if (info != null) scope.launch { engine.document.createNew(info) }
                 nav.navigate(Routes.WORKSPACE)
+            }, onOpenDocument = { locator, isInternal ->
+                nav.navigate(Routes.WORKSPACE)
+                scope.launch {
+                    val attached = kotlinx.coroutines.withTimeoutOrNull(15_000L) {
+                        while (!engine.drawing.isAttached) kotlinx.coroutines.delay(50)
+                        true
+                    } ?: false
+                    val result = if (!attached) null else if (isInternal) {
+                        engine.autosave.recover(locator)
+                    } else {
+                        engine.document.open(locator)
+                    }
+                    val message = result?.exceptionOrNull()?.message ?: if (attached) "Project opened" else "Canvas did not initialize in time"
+                    android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+                }
             })
         }
         composable(Routes.WORKSPACE) {
@@ -478,16 +494,18 @@ fun sampleRecents() = listOf(
 )
 
 @Composable
-fun HomeScreen(engine: EngineBundle, onOpenWorkspace: (DocumentInfo?) -> Unit) {
+fun HomeScreen(
+    engine: EngineBundle,
+    onOpenWorkspace: (DocumentInfo?) -> Unit,
+    onOpenDocument: (String, Boolean) -> Unit
+) {
     val c = LocalInkspireColors.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val library by engine.autosave.library.collectAsState()
     val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
-            val result = engine.document.open(uri.toString())
-            android.widget.Toast.makeText(context, result.exceptionOrNull()?.message ?: "Document opened", android.widget.Toast.LENGTH_SHORT).show()
-            if (result.isSuccess) onOpenWorkspace(null)
+            onOpenDocument(uri.toString(), false)
         }
     }
     val diagnosticsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { destination ->
@@ -569,12 +587,7 @@ fun HomeScreen(engine: EngineBundle, onOpenWorkspace: (DocumentInfo?) -> Unit) {
                 ) {
                     items(library, key = { it.id }) { entry ->
                         LibraryProjectCard(entry) {
-                            scope.launch {
-                                val result = if (entry.isInternal) engine.autosave.recover(entry.id)
-                                else engine.document.open(entry.uri ?: "")
-                                android.widget.Toast.makeText(context, result.exceptionOrNull()?.message ?: "Project opened", android.widget.Toast.LENGTH_SHORT).show()
-                                if (result.isSuccess) onOpenWorkspace(null)
-                            }
+                            onOpenDocument(if (entry.isInternal) entry.id else entry.uri.orEmpty(), entry.isInternal)
                         }
                     }
                 }
