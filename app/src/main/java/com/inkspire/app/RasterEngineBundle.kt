@@ -51,6 +51,10 @@ class RasterEngineBundle(private val context: Context) {
 }
 
 private class RasterEngineHost(internal val context: Context) {
+    companion object {
+        private const val NEW_DOCUMENT_AUTOSAVE_GRACE_MS = 5 * 60 * 1000L
+    }
+
     var canvas: InkCanvasView? = null
         private set
     val layers = MutableStateFlow<List<LayerInfo>>(emptyList())
@@ -74,6 +78,10 @@ private class RasterEngineHost(internal val context: Context) {
     // A file target belongs to the currently open in-memory document only.
     // It must not silently carry over to a fresh document after process death.
     private var activeSaveUri: String? = null
+    // A brand-new blank document is not worth creating a recovery file for
+    // immediately. Start its first autosave only after it has remained open
+    // for five minutes.
+    private var newDocumentAutosaveAtMillis: Long? = null
     private var mutationGeneration = 0L
 
     init {
@@ -142,6 +150,7 @@ private class RasterEngineHost(internal val context: Context) {
         runCatching { inkDocument?.close() }
         inkDocument = null
         activeSaveUri = null
+        newDocumentAutosaveAtMillis = System.currentTimeMillis() + NEW_DOCUMENT_AUTOSAVE_GRACE_MS
         projectPrefs.edit().remove("active_save_uri").remove("active_work_pid").remove("active_work_dir").apply()
         formatLayerIds.clear()
         current.value = info
@@ -171,7 +180,11 @@ private class RasterEngineHost(internal val context: Context) {
         // the document remains dirty.
         if (autosaveJob?.isActive == true) return
         autosaveJob = scope.launch {
-            delay(700)
+            val firstAutosaveDelay = newDocumentAutosaveAtMillis
+                ?.let { (it - System.currentTimeMillis()).coerceAtLeast(0L) }
+                ?: 700L
+            delay(firstAutosaveDelay)
+            newDocumentAutosaveAtMillis = null
             while (dirty.value) {
                 val result = runCatching { persist() }
                 if (result.isFailure) {
@@ -357,6 +370,7 @@ private class RasterEngineHost(internal val context: Context) {
         }
         withContext(Dispatchers.Main.immediate) {
             val view = requireNotNull(canvas) { "Canvas is not attached." }
+            newDocumentAutosaveAtMillis = null
             val previousDocument = inkDocument
             val mapping = try {
                 view.loadInkDocument(imported)
@@ -412,6 +426,7 @@ private class RasterEngineHost(internal val context: Context) {
             runCatching { inkDocument?.close() }
             inkDocument = null
             activeSaveUri = null
+            newDocumentAutosaveAtMillis = null
             projectPrefs.edit().remove("active_save_uri").remove("active_work_pid").remove("active_work_dir").apply()
             formatLayerIds.clear()
             view.replaceBitmap(bitmap)
@@ -541,6 +556,7 @@ private class RasterEngineHost(internal val context: Context) {
         val doc = withContext(Dispatchers.IO) { InkCodecV2.openWorkDir(dir) }
         withContext(Dispatchers.Main.immediate) {
             val view = requireNotNull(canvas) { "Canvas is not attached." }
+            newDocumentAutosaveAtMillis = null
             val previousDocument = inkDocument
             val mapping = try {
                 view.loadInkDocument(doc)
