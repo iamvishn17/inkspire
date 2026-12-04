@@ -99,6 +99,7 @@ private class RasterEngineHost(internal val context: Context) {
         }
         view.syncLayersUi()
         refreshHistory()
+        if (dirty.value && activeSaveUri == null) scheduleAutosave()
     }
 
     fun updateLayers(source: List<LayerUiState>) {
@@ -125,9 +126,10 @@ private class RasterEngineHost(internal val context: Context) {
         formatLayerIds.clear()
         current.value = info
         canvas?.resetDocument(info.width, info.height, backgroundKey(info.background))
-        dirty.value = false
-        autosaveStatus.value = AutosaveStatus.Saved
+        dirty.value = true
+        autosaveStatus.value = AutosaveStatus.Unsaved
         refreshHistory()
+        if (canvas != null && activeSaveUri == null) scheduleAutosave()
         canvas?.syncLayersUi()
         refreshRecoverable()
     }
@@ -255,6 +257,7 @@ private class RasterEngineHost(internal val context: Context) {
             if (mutationGeneration == snapshot.third) {
                 dirty.value = false
                 autosaveStatus.value = AutosaveStatus.Saved
+                refreshLibraryFromDisk()
             } else {
                 dirty.value = true
                 autosaveStatus.value = AutosaveStatus.Unsaved
@@ -704,8 +707,6 @@ private class RasterDocumentController(private val host: RasterEngineHost) : Doc
     override suspend fun saveCopy(uri: String): Result<Unit> = runCatching {
         host.saveToUri(uri)
     }
-
-    override fun hasExternalSaveTarget(): Boolean = host.activeSaveTarget() != null
 
     override suspend fun revert(): Result<Unit> = runCatching { host.revertToExternalSave() }
     override fun close() { host.scheduleAutosave() }
