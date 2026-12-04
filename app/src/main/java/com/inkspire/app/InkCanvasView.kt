@@ -690,7 +690,7 @@ class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: I
             onContentChanged?.invoke()
             invalidate()
         } else {
-            activeLayer.tiles.finishEdit(edit).release()
+            activeLayer.tiles.releaseDelta(activeLayer.tiles.finishEdit(edit))
         }
     }
 
