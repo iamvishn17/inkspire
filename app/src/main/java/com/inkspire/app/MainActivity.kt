@@ -279,15 +279,22 @@ interface DocumentController {
     suspend fun save(): Result<Unit>
     suspend fun saveAs(uri: String): Result<Unit>
     suspend fun saveCopy(uri: String): Result<Unit>
+    fun hasExternalSaveTarget(): Boolean
     suspend fun revert(): Result<Unit>
     fun close()
 }
 
 data class RecoveryEntry(val id: String, val name: String, val modifiedAt: Long, val width: Int, val height: Int)
 
+data class LibraryEntry(
+    val id: String, val name: String, val width: Int, val height: Int,
+    val modifiedAt: Long, val uri: String? = null, val isInternal: Boolean = true
+)
+
 interface AutosaveController {
     val status: StateFlow<AutosaveStatus>
     val recoverable: StateFlow<List<RecoveryEntry>>
+    val library: StateFlow<List<LibraryEntry>>
     fun scheduleAutosave()
     fun flushNow()
     suspend fun recover(id: String): Result<Unit>
@@ -444,7 +451,7 @@ fun InkspireNavHost(engine: EngineBundle) {
     NavHost(navController = nav, startDestination = Routes.HOME) {
         composable(Routes.HOME) {
             val scope = rememberCoroutineScope()
-            HomeScreen(onOpenWorkspace = { info ->
+            HomeScreen(engine = engine, onOpenWorkspace = { info ->
                 if (info != null) scope.launch { engine.document.createNew(info) }
                 nav.navigate(Routes.WORKSPACE)
             })
@@ -471,32 +478,35 @@ fun sampleRecents() = listOf(
 )
 
 @Composable
-fun HomeScreen(onOpenWorkspace: (DocumentInfo?) -> Unit) {
+fun HomeScreen(engine: EngineBundle, onOpenWorkspace: (DocumentInfo?) -> Unit) {
     val c = LocalInkspireColors.current
     val context = androidx.compose.ui.platform.LocalContext.current
-    val exportScope = rememberCoroutineScope()
-    val exportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/zip")
-    ) { destination ->
-        if (destination != null) {
-            exportScope.launch {
-                val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    Sentinel.exportDiagnostics(context, destination)
-                }
-                val message = result.fold(
-                    { "Diagnostics ZIP exported (" + (it / 1024) + " KB)" },
-                    { "Diagnostics export failed: " + (it.message ?: "unknown error") }
-                )
-                android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
-            }
+    val scope = rememberCoroutineScope()
+    val library by engine.autosave.library.collectAsState()
+    val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val result = engine.document.open(uri.toString())
+            android.widget.Toast.makeText(context, result.exceptionOrNull()?.message ?: "Document opened", android.widget.Toast.LENGTH_SHORT).show()
+            if (result.isSuccess) onOpenWorkspace(null)
         }
     }
-    val recents = remember { sampleRecents() }
+    val diagnosticsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { destination ->
+        if (destination != null) scope.launch {
+            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Sentinel.exportDiagnostics(context, destination) }
+            val message = result.fold(
+                { "Diagnostics ZIP exported (" + (it / 1024) + " KB)" },
+                { "Diagnostics export failed: " + (it.message ?: "unknown error") }
+            )
+            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
     var showNewDoc by remember { mutableStateOf(false) }
     var showPreferences by remember { mutableStateOf(false) }
     var showProfile by remember { mutableStateOf(false) }
     var showSentinel by remember { mutableStateOf(false) }
     var showCrashLogs by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) { engine.autosave.refreshRecoverable() }
 
     Box(Modifier.fillMaxSize().background(c.bg)) {
         Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp)) {
@@ -511,9 +521,7 @@ fun HomeScreen(onOpenWorkspace: (DocumentInfo?) -> Unit) {
                     contentAlignment = Alignment.Center
                 ) { Icon(Icons.Outlined.Person, "Profile", tint = c.onSurfaceVar, modifier = Modifier.size(20.dp)) }
             }
-
             Spacer(Modifier.height(24.dp))
-
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(
                     Modifier.weight(1f).height(88.dp)
@@ -534,17 +542,24 @@ fun HomeScreen(onOpenWorkspace: (DocumentInfo?) -> Unit) {
                     Modifier.height(88.dp).width(88.dp)
                         .background(c.surface, RoundedCornerShape(16.dp))
                         .border(1.dp, c.outline, RoundedCornerShape(16.dp))
-                        .clickable { /* SAF open later */ },
+                        .clickable { openLauncher.launch(arrayOf("application/zip", "application/x-inkspire", "image/*", "application/octet-stream")) },
                     contentAlignment = Alignment.Center
-                ) { Icon(Icons.Outlined.FolderOpen, "Open", tint = c.onSurfaceVar) }
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Outlined.FolderOpen, "Open", tint = c.onSurfaceVar)
+                        Text("Open", color = c.onSurfaceMuted, fontSize = 10.sp)
+                    }
+                }
             }
-
             Spacer(Modifier.height(24.dp))
-            Text("RECENT", color = c.onSurfaceMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("YOUR FILES", color = c.onSurfaceMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp)
+                Spacer(Modifier.weight(1f))
+                Text("${library.size} items", color = c.onSurfaceMuted, fontSize = 11.sp)
+            }
             Spacer(Modifier.height(12.dp))
-
-            if (recents.isEmpty()) {
-                EmptyState(Icons.Outlined.FolderOpen, "No projects yet", "Tap New Project to begin")
+            if (library.isEmpty()) {
+                EmptyState(Icons.Outlined.FolderOpen, "No projects yet", "Create a canvas or open an existing image or .ink project")
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 160.dp),
@@ -552,12 +567,20 @@ fun HomeScreen(onOpenWorkspace: (DocumentInfo?) -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(recents) { rp -> RecentCard(rp) { onOpenWorkspace(null) } }
+                    items(library, key = { it.id }) { entry ->
+                        LibraryProjectCard(entry) {
+                            scope.launch {
+                                val result = if (entry.isInternal) engine.autosave.recover(entry.id)
+                                else engine.document.open(entry.uri ?: "")
+                                android.widget.Toast.makeText(context, result.exceptionOrNull()?.message ?: "Project opened", android.widget.Toast.LENGTH_SHORT).show()
+                                if (result.isSuccess) onOpenWorkspace(null)
+                            }
+                        }
+                    }
                 }
             }
         }
     }
-
     if (showNewDoc) NewDocumentDialog(
         onDismiss = { showNewDoc = false },
         onCreate = { info -> showNewDoc = false; onOpenWorkspace(info) }
@@ -568,7 +591,7 @@ fun HomeScreen(onOpenWorkspace: (DocumentInfo?) -> Unit) {
         onDiagnostics = { showProfile = false; showSentinel = true },
         onCrashLogs = { showProfile = false; showCrashLogs = true },
         onExportDiagnostics = {
-            exportLauncher.launch("Inkspire-Diagnostics-" + java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date()) + ".zip")
+            diagnosticsLauncher.launch("Inkspire-Diagnostics-" + java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date()) + ".zip")
         }
     )
     if (showPreferences) PreferencesDialog(
@@ -580,27 +603,24 @@ fun HomeScreen(onOpenWorkspace: (DocumentInfo?) -> Unit) {
 }
 
 @Composable
-private fun RecentCard(rp: RecentProject, onClick: () -> Unit) {
+private fun LibraryProjectCard(entry: LibraryEntry, onClick: () -> Unit) {
     val c = LocalInkspireColors.current
     Column(
-        Modifier
-            .background(c.surface, RoundedCornerShape(12.dp))
+        Modifier.background(c.surface, RoundedCornerShape(12.dp))
             .border(1.dp, c.outline, RoundedCornerShape(12.dp))
             .clickable { onClick() }
     ) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(4f / 3f)
-                .background(
-                    Brush.linearGradient(listOf(Color(rp.previewColor), Color(rp.previewColor).copy(alpha = 0.4f))),
-                    RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
-                )
-        )
+                .background(Brush.linearGradient(listOf(c.elevated, c.surfaceVar)), RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(if (entry.isInternal) Icons.Outlined.Restore else Icons.Outlined.FolderOpen, null, tint = c.onSurfaceMuted, modifier = Modifier.size(34.dp))
+        }
         Column(Modifier.padding(10.dp)) {
-            Text(rp.name, color = c.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                "${rp.width}×${rp.height} • ${fmtDate(rp.modifiedAt)}",
-                color = c.onSurfaceMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
+            Text(entry.name, color = c.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${entry.width}×${entry.height} • ${fmtDate(entry.modifiedAt)}", color = c.onSurfaceMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (entry.isInternal) "Autosaved recovery" else "Saved file", color = if (entry.isInternal) c.warning else c.success, fontSize = 10.sp)
         }
     }
 }
@@ -1170,9 +1190,13 @@ fun WorkspaceScreen(engine: EngineBundle, onExit: () -> Unit) {
             onNew = { showNewDocumentDialog = true },
             onOpen = { openImage.launch(arrayOf("image/*", "application/zip", "application/octet-stream")) },
             onSave = {
-                scope.launch {
-                    val result = engine.document.save()
-                    toast(result.exceptionOrNull()?.message ?: "Project saved to Inkspire storage")
+                if (engine.document.hasExternalSaveTarget()) {
+                    scope.launch {
+                        val result = engine.document.save()
+                        toast(result.exceptionOrNull()?.message ?: "Project saved")
+                    }
+                } else {
+                    saveInk.launch((doc?.name ?: "Inkspire") + ".ink")
                 }
             },
             onSaveAs = { saveInk.launch("Inkspire.ink") },
