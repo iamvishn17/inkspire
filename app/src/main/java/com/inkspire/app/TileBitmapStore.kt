@@ -108,6 +108,7 @@ internal class TileBitmapStore(
         if (startX !in 0 until width || startY !in 0 until height) return false
         val target = pixelAt(startX, startY)
         if (target == fillColor) return false
+        if (android.graphics.Color.alpha(fillColor) == 0) edit.mayErase = true
 
         fun matches(x: Int, y: Int): Boolean {
             if (x !in 0 until width || y !in 0 until height) return false
