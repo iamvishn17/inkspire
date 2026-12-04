@@ -61,6 +61,7 @@ private class RasterEngineHost(internal val context: Context) {
     val autosaveStatus = MutableStateFlow(AutosaveStatus.Saved)
     val current = MutableStateFlow(DocumentInfo("Untitled", 2000, 2000, "px", 300, BackgroundSpec.White))
     val recoverable = MutableStateFlow<List<RecoveryEntry>>(emptyList())
+    val library = MutableStateFlow<List<LibraryEntry>>(emptyList())
 
     private val documentsRoot = File(context.filesDir, "inkspire/documents")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -69,6 +70,7 @@ private class RasterEngineHost(internal val context: Context) {
     private var inkDocument: InkDocumentV2? = null
     private val formatLayerIds = linkedMapOf<Int, String>()
     private val projectPrefs = context.getSharedPreferences("inkspire_project_storage", Context.MODE_PRIVATE)
+    private val libraryPrefs = context.getSharedPreferences("inkspire_library", Context.MODE_PRIVATE)
     private var activeSaveUri: String? = projectPrefs.getString("active_save_uri", null)
     private var mutationGeneration = 0L
 
@@ -135,7 +137,7 @@ private class RasterEngineHost(internal val context: Context) {
         dirty.value = true
         autosaveStatus.value = AutosaveStatus.Unsaved
         refreshHistory()
-        scheduleAutosave()
+        if (activeSaveUri == null) scheduleAutosave()
     }
 
     fun scheduleAutosave() {
@@ -345,6 +347,7 @@ private class RasterEngineHost(internal val context: Context) {
                 meta.name, meta.width, meta.height, meta.unit, meta.dpi, backgroundFromKey(meta.background)
             )
             setActiveSaveTarget(uriString)
+            rememberExternalDocument(uriString)
             dirty.value = false
             autosaveStatus.value = AutosaveStatus.Saved
             view.syncLayersUi()
@@ -411,6 +414,7 @@ private class RasterEngineHost(internal val context: Context) {
     }
 
     fun refreshRecoverable() {
+        refreshLibraryFromDisk()
         scope.launch(Dispatchers.IO) {
             val activePath = inkDocument?.workDir?.absolutePath
             val entries = documentsRoot.listFiles()
@@ -426,6 +430,61 @@ private class RasterEngineHost(internal val context: Context) {
                 }?.sortedByDescending { it.modifiedAt } ?: emptyList()
             withContext(Dispatchers.Main.immediate) { recoverable.value = entries }
         }
+    }
+
+    private fun refreshLibraryFromDisk() {
+        val activePath = inkDocument?.workDir?.absolutePath
+        val internalEntries = documentsRoot.listFiles()
+            ?.filter { it.isDirectory && it.name.endsWith(InkFormat.WORK_DIR_SUFFIX) }
+            ?.mapNotNull { dir ->
+                runCatching {
+                    val doc = InkCodecV2.openWorkDir(dir)
+                    val meta = doc.manifest.document
+                    val modified = File(dir, "manifest.json").lastModified().takeIf { it > 0L } ?: dir.lastModified()
+                    doc.close()
+                    if (activeSaveUri != null && dir.absolutePath == activePath) null
+                    else LibraryEntry(dir.name, meta.name, meta.width, meta.height, modified, null, true)
+                }.getOrNull()
+            } ?: emptyList()
+
+        val externalEntries = runCatching {
+            val array = org.json.JSONArray(libraryPrefs.getString("external_documents", "[]") ?: "[]")
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val uri = item.optString("uri").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                LibraryEntry(
+                    id = "external-" + uri.hashCode().toUInt().toString(16),
+                    name = item.optString("name", "Untitled"),
+                    width = item.optInt("width", 0),
+                    height = item.optInt("height", 0),
+                    modifiedAt = item.optLong("modifiedAt", 0L),
+                    uri = uri,
+                    isInternal = false
+                )
+            }
+        }.getOrDefault(emptyList())
+
+        library.value = (internalEntries + externalEntries).distinctBy { it.id }.sortedByDescending { it.modifiedAt }
+    }
+
+    fun rememberExternalDocument(uri: String) {
+        val existing = runCatching {
+            org.json.JSONArray(libraryPrefs.getString("external_documents", "[]") ?: "[]")
+        }.getOrDefault(org.json.JSONArray())
+        val updated = org.json.JSONArray()
+        for (i in 0 until existing.length()) {
+            val item = existing.optJSONObject(i) ?: continue
+            if (item.optString("uri") != uri) updated.put(item)
+        }
+        updated.put(org.json.JSONObject().apply {
+            put("uri", uri)
+            put("name", current.value.name)
+            put("width", current.value.width)
+            put("height", current.value.height)
+            put("modifiedAt", System.currentTimeMillis())
+        })
+        libraryPrefs.edit().putString("external_documents", updated.toString()).apply()
+        refreshLibraryFromDisk()
     }
 
     suspend fun recover(id: String) {
@@ -614,17 +673,25 @@ private class RasterDocumentController(private val host: RasterEngineHost) : Doc
     }
 
     override suspend fun save(): Result<Unit> = runCatching {
-        host.saveToUri(host.activeSaveTarget())
+        val target = host.activeSaveTarget()
+            ?: throw IllegalStateException("This document has not been saved to a file yet. Use Save As…")
+        host.saveToUri(target)
+        host.rememberExternalDocument(target)
     }
+
+    override fun hasExternalSaveTarget(): Boolean = host.activeSaveTarget() != null
 
     override suspend fun saveAs(uri: String): Result<Unit> = runCatching {
         host.saveToUri(uri)
         host.setActiveSaveTarget(uri)
+        host.rememberExternalDocument(uri)
     }
 
     override suspend fun saveCopy(uri: String): Result<Unit> = runCatching {
         host.saveToUri(uri)
     }
+
+    override fun hasExternalSaveTarget(): Boolean = host.activeSaveTarget() != null
 
     override suspend fun revert(): Result<Unit> = runCatching { host.revertToExternalSave() }
     override fun close() { host.scheduleAutosave() }
@@ -633,6 +700,7 @@ private class RasterDocumentController(private val host: RasterEngineHost) : Doc
 private class RasterAutosaveController(private val host: RasterEngineHost) : AutosaveController {
     override val status: StateFlow<AutosaveStatus> = host.autosaveStatus.asStateFlow()
     override val recoverable: StateFlow<List<RecoveryEntry>> = host.recoverable.asStateFlow()
+    override val library: StateFlow<List<LibraryEntry>> = host.library.asStateFlow()
     override fun scheduleAutosave() = host.scheduleAutosave()
     override fun flushNow() = host.flushAutosaveNow()
     override suspend fun recover(id: String): Result<Unit> = runCatching { host.recover(id) }
