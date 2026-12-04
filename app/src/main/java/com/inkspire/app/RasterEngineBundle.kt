@@ -623,6 +623,7 @@ private class RasterDrawingEngine(private val host: RasterEngineHost) : DrawingE
 
     private fun applyBrush() {
         val view = host.canvas ?: return
+        view.setTool(activeTool.name)
         view.setBrush(brush.color.toArgb(), brush.size, activeTool == ToolId.Eraser, brush.opacity)
         view.setPressureEnabled(brush.pressureEnabled)
         view.setPressureSensitivity(1f)
