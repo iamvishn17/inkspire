@@ -191,7 +191,7 @@ fun InkspireTheme(darkTheme: Boolean = true, content: @Composable () -> Unit) {
 enum class ToolId(val label: String, val isWip: Boolean = false) {
     Move("Move"),
     Pen("Pen"),
-    Pencil("Pencil", isWip = true),
+    Pencil("Pencil"),
     Brush("Brush", isWip = true),
     Marker("Marker", isWip = true),
     Airbrush("Airbrush", isWip = true),
