@@ -71,12 +71,30 @@ private class RasterEngineHost(internal val context: Context) {
     private val formatLayerIds = linkedMapOf<Int, String>()
     private val projectPrefs = context.getSharedPreferences("inkspire_project_storage", Context.MODE_PRIVATE)
     private val libraryPrefs = context.getSharedPreferences("inkspire_library", Context.MODE_PRIVATE)
-    private var activeSaveUri: String? = projectPrefs.getString("active_save_uri", null)
+    // A file target belongs to the currently open in-memory document only.
+    // It must not silently carry over to a fresh document after process death.
+    private var activeSaveUri: String? = null
     private var mutationGeneration = 0L
 
     init {
         check(documentsRoot.exists() || documentsRoot.mkdirs()) { "Cannot create Inkspire document storage." }
+        cleanupPreviousProcessWorkingCopy()
+        projectPrefs.edit().remove("active_save_uri").apply()
         refreshRecoverable()
+    }
+
+    private fun cleanupPreviousProcessWorkingCopy() {
+        val previousPid = projectPrefs.getInt("active_work_pid", -1)
+        val previousPath = projectPrefs.getString("active_work_dir", null)
+        if (previousPid != -1 && previousPid != android.os.Process.myPid() && !previousPath.isNullOrBlank()) {
+            runCatching {
+                val candidate = File(previousPath).canonicalFile
+                require(candidate.parentFile == documentsRoot.canonicalFile)
+                require(candidate.name.endsWith(InkFormat.WORK_DIR_SUFFIX))
+                candidate.deleteRecursively()
+            }
+        }
+        projectPrefs.edit().remove("active_work_pid").remove("active_work_dir").apply()
     }
 
     fun attach(view: InkCanvasView) {
@@ -122,7 +140,7 @@ private class RasterEngineHost(internal val context: Context) {
         runCatching { inkDocument?.close() }
         inkDocument = null
         activeSaveUri = null
-        projectPrefs.edit().remove("active_save_uri").apply()
+        projectPrefs.edit().remove("active_save_uri").remove("active_work_pid").remove("active_work_dir").apply()
         formatLayerIds.clear()
         current.value = info
         canvas?.resetDocument(info.width, info.height, backgroundKey(info.background))
@@ -366,7 +384,14 @@ private class RasterEngineHost(internal val context: Context) {
     fun activeSaveTarget(): String? = activeSaveUri
     fun setActiveSaveTarget(uri: String) {
         activeSaveUri = uri
-        projectPrefs.edit().putString("active_save_uri", uri).apply()
+        val activeWorkDir = inkDocument?.workDir?.absolutePath
+        projectPrefs.edit().apply {
+            putString("active_save_uri", uri)
+            if (activeWorkDir != null) {
+                putString("active_work_dir", activeWorkDir)
+                putInt("active_work_pid", android.os.Process.myPid())
+            }
+        }.apply()
         runCatching {
             context.contentResolver.takePersistableUriPermission(
                 Uri.parse(uri),
@@ -385,7 +410,7 @@ private class RasterEngineHost(internal val context: Context) {
             runCatching { inkDocument?.close() }
             inkDocument = null
             activeSaveUri = null
-            projectPrefs.edit().remove("active_save_uri").apply()
+            projectPrefs.edit().remove("active_save_uri").remove("active_work_pid").remove("active_work_dir").apply()
             formatLayerIds.clear()
             view.replaceBitmap(bitmap)
             val size = view.documentSize()
@@ -528,7 +553,7 @@ private class RasterEngineHost(internal val context: Context) {
             val meta = doc.manifest.document
             current.value = DocumentInfo(meta.name, meta.width, meta.height, meta.unit, meta.dpi, backgroundFromKey(meta.background))
             activeSaveUri = null
-            projectPrefs.edit().remove("active_save_uri").apply()
+            projectPrefs.edit().remove("active_save_uri").remove("active_work_pid").remove("active_work_dir").apply()
             dirty.value = false
             autosaveStatus.value = AutosaveStatus.Saved
             view.syncLayersUi()
