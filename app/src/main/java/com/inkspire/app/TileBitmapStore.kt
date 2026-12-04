@@ -93,6 +93,81 @@ internal class TileBitmapStore(
             tileWidth(tileX(key)).toLong() * tileHeight(tileY(key)).toLong()
         }
 
+    /**
+     * Contiguous scanline flood fill. It operates directly on sparse tiles,
+     * snapshots only tiles actually changed, and uses a compact primitive
+     * stack rather than allocating a full-canvas bitmap or visited array.
+     */
+    fun floodFill(
+        startX: Int,
+        startY: Int,
+        fillColor: Int,
+        tolerance: Int,
+        edit: TileEditTransaction
+    ): Boolean {
+        if (startX !in 0 until width || startY !in 0 until height) return false
+        val target = pixelAt(startX, startY)
+        if (target == fillColor) return false
+
+        fun matches(x: Int, y: Int): Boolean {
+            if (x !in 0 until width || y !in 0 until height) return false
+            val pixel = pixelAt(x, y)
+            return kotlin.math.abs(android.graphics.Color.alpha(pixel) - android.graphics.Color.alpha(target)) <= tolerance &&
+                kotlin.math.abs(android.graphics.Color.red(pixel) - android.graphics.Color.red(target)) <= tolerance &&
+                kotlin.math.abs(android.graphics.Color.green(pixel) - android.graphics.Color.green(target)) <= tolerance &&
+                kotlin.math.abs(android.graphics.Color.blue(pixel) - android.graphics.Color.blue(target)) <= tolerance
+        }
+
+        var stack = LongArray(1024)
+        var stackSize = 0
+        fun push(x: Int, y: Int) {
+            if (stackSize == stack.size) stack = stack.copyOf(stack.size * 2)
+            stack[stackSize++] = (y.toLong() shl 32) or (x.toLong() and 0xffffffffL)
+        }
+        push(startX, startY)
+        var changed = false
+        while (stackSize > 0) {
+            val packed = stack[--stackSize]
+            val seedX = packed.toInt()
+            val y = (packed ushr 32).toInt()
+            if (!matches(seedX, y)) continue
+
+            var leftX = seedX
+            while (leftX > 0 && matches(leftX - 1, y)) leftX--
+            var x = leftX
+            var scanAbove = false
+            var scanBelow = false
+            while (x < width && matches(x, y)) {
+                val tx = x / tileSize
+                val ty = y / tileSize
+                val tileKey = key(tx, ty)
+                captureBefore(edit, tileKey)
+                val tile = obtain(tx, ty, true) ?: break
+                tile.setPixel(x - left(tx), y - top(ty), fillColor)
+                markChanged(tileKey)
+                changed = true
+
+                if (y > 0) {
+                    val aboveMatches = matches(x, y - 1)
+                    if (aboveMatches && !scanAbove) push(x, y - 1)
+                    scanAbove = aboveMatches
+                }
+                if (y + 1 < height) {
+                    val belowMatches = matches(x, y + 1)
+                    if (belowMatches && !scanBelow) push(x, y + 1)
+                    scanBelow = belowMatches
+                }
+                x++
+            }
+        }
+        return changed
+    }
+
+    private fun pixelAt(x: Int, y: Int): Int {
+        val tile = tileAt(key(x / tileSize, y / tileSize)) ?: return android.graphics.Color.TRANSPARENT
+        return tile.getPixel(x - left(x / tileSize), y - top(y / tileSize))
+    }
+
     private fun trimResidentTiles(protectedKey: Long? = null) {
         while (tiles.size > maxResidentTiles) {
             val candidate = tiles.entries.firstOrNull { it.key != protectedKey } ?: return
