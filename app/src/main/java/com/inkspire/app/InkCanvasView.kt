@@ -4,6 +4,10 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.BitmapShader
+import android.graphics.Shader
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.Canvas as NativeCanvas
 import android.view.MotionEvent
 import android.view.View
@@ -99,6 +103,8 @@ class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: I
     private var color = android.graphics.Color.BLACK
     private var size = 7f
     private var eraser = false
+    private var activeTool = "Pen"
+    private val pencilTexture = createPencilTexture()
     private var brushOpacity = 1f
     private var pressureSensitivity = 1f
     private var pressureEnabled = true
@@ -135,6 +141,22 @@ class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: I
 
     private fun documentY(screenY: Float): Float =
         documentHeight / 2f + (screenY - height / 2f - offsetY) / (fitScale() * zoom)
+
+    private fun createPencilTexture(): Bitmap {
+        val bitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+        val random = java.util.Random(0x1A2B3CL)
+        val pixels = IntArray(16 * 16) { index ->
+            val alpha = if (random.nextFloat() < 0.22f) 0 else 75 + random.nextInt(150)
+            (alpha shl 24) or 0x00FFFFFF
+        }
+        bitmap.setPixels(pixels, 0, 16, 0, 0, 16, 16)
+        return bitmap
+    }
+
+    fun setTool(tool: String) {
+        activeTool = tool
+        invalidate()
+    }
 
     fun setBrush(c: Int, s: Float, e: Boolean, opacity: Float = 1f) {
         color = c
@@ -654,6 +676,24 @@ class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: I
         invalidate()
     }
 
+    private fun fillBucketAt(x: Int, y: Int) {
+        if (activeLayer.locked || x !in 0 until documentWidth || y !in 0 until documentHeight) return
+        val edit = activeLayer.tiles.beginEdit()
+        val changed = try {
+            activeLayer.tiles.floodFill(x, y, color, tolerance = 24, edit = edit)
+        } catch (error: Throwable) {
+            edit.before.values.forEach { bitmap -> if (bitmap != null && !bitmap.isRecycled) bitmap.recycle() }
+            throw error
+        }
+        if (changed) {
+            pushStrokeHistory(activeLayer.id, activeLayer.tiles.finishEdit(edit))
+            onContentChanged?.invoke()
+            invalidate()
+        } else {
+            activeLayer.tiles.finishEdit(edit).release()
+        }
+    }
+
     fun clearCanvas() {
         val deltas = LinkedHashMap<Int, TileDelta>()
         var historyTruncated = false
@@ -756,6 +796,14 @@ class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: I
         paint.color = color
         paint.alpha = (brushOpacity * 255f).toInt().coerceIn(0, 255)
         paint.strokeWidth = size * (if (pressureEnabled) max(0.15f, event.pressure) else 1f) * pressureSensitivity
+        if (activeTool == "Pencil" && !eraser) {
+            paint.shader = android.graphics.BitmapShader(pencilTexture, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+            paint.colorFilter = android.graphics.PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN)
+            paint.alpha = (brushOpacity * 210f).toInt().coerceIn(0, 255)
+        } else {
+            paint.shader = null
+            paint.colorFilter = null
+        }
         paint.xfermode = if (eraser) android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR) else null
         path.reset()
         path.moveTo(x, y)
@@ -799,6 +847,8 @@ class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: I
             activeLayer.tiles.drawPath(path, paint, activeStrokeEdit)
         }
         paint.xfermode = null
+        paint.shader = null
+        paint.colorFilter = null
         val edit = activeStrokeEdit
         activeStrokeEdit = null
         if (edit != null) pushStrokeHistory(selectedLayerId, activeLayer.tiles.finishEdit(edit))
@@ -818,6 +868,12 @@ class InkCanvasView(context: Context, initialWidth: Int = 3000, initialHeight: I
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (activeTool == "Fill") {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                fillBucketAt(documentX(event.x).toInt(), documentY(event.y).toInt())
+            }
+            return true
+        }
         val toolType = event.getToolType(event.actionIndex.coerceIn(0, event.pointerCount - 1))
         val isStylus = toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER
         if (isStylus || (drawing && event.pointerCount == 1)) {
