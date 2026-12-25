@@ -1,0 +1,131 @@
+package com.inkspire.studio
+
+import android.content.Intent
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.FixMethodOrder
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.MethodSorters
+import java.io.File
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+/** Uses the real app the way an artist would, and keeps screenshots of each step. */
+@RunWith(AndroidJUnit4::class)
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
+class WalkthroughTest {
+    private val ins = InstrumentationRegistry.getInstrumentation()
+    private val d = UiDevice.getInstance(ins)
+    private val pkg = "com.inkspire.studio"
+    private val shots = File(ins.targetContext.getExternalFilesDir(null), "shots").apply { mkdirs() }
+
+    private fun shot(n: String) { SystemClock.sleep(900); d.takeScreenshot(File(shots, "$n.png")) }
+    private fun desc(t: String, wait: Long = 4000) = assertNotNull("No control: $t", d.wait(Until.findObject(By.desc(t)), wait)).let { d.findObject(By.desc(t)).click(); SystemClock.sleep(250) }
+    private fun text(t: String, wait: Long = 4000) { assertNotNull("No text: $t", d.wait(Until.findObject(By.text(t)), wait)); d.findObject(By.text(t)).click(); SystemClock.sleep(250) }
+    private fun state() = DocState.parse(String(NativeEngine.state(), Charsets.UTF_8))
+    private fun settle(ms: Long = 700) { SystemClock.sleep(ms); d.waitForIdle() }
+
+    @Before fun launch() {
+        val c = ins.targetContext
+        c.startActivity(c.packageManager.getLaunchIntentForPackage(pkg)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        d.wait(Until.hasObject(By.pkg(pkg)), 15000)
+    }
+
+    private fun event(action: Int, t0: Long, x: Float, y: Float, pr: Float, tool: Int) {
+        val p = MotionEvent.PointerProperties().apply { id = 0; toolType = tool }
+        val q = MotionEvent.PointerCoords().apply { this.x = x; this.y = y; pressure = pr; size = 1f }
+        val e = MotionEvent.obtain(t0, SystemClock.uptimeMillis(), action, 1, arrayOf(p), arrayOf(q), 0, 0, 1f, 1f, 0, 0, if (tool == MotionEvent.TOOL_TYPE_STYLUS) InputDevice.SOURCE_STYLUS or InputDevice.SOURCE_TOUCHSCREEN else InputDevice.SOURCE_TOUCHSCREEN, 0)
+        ins.uiAutomation.injectInputEvent(e, true)
+        e.recycle()
+    }
+    private fun stroke(n: Int = 40, tool: Int = MotionEvent.TOOL_TYPE_STYLUS, f: (Float) -> Triple<Float, Float, Float>) {
+        val t = SystemClock.uptimeMillis()
+        f(0f).let { event(MotionEvent.ACTION_DOWN, t, it.first, it.second, it.third, tool) }
+        for (i in 1..n) { SystemClock.sleep(5); f(i.toFloat() / n).let { event(MotionEvent.ACTION_MOVE, t, it.first, it.second, it.third, tool) } }
+        f(1f).let { event(MotionEvent.ACTION_UP, t, it.first, it.second, 0f, tool) }
+        settle(300)
+    }
+    private fun canvas(): android.graphics.Rect = d.wait(Until.findObject(By.desc("Canvas")), 5000).visibleBounds
+    private fun wave(y: Float) = canvas().let { r -> stroke { t -> Triple(r.left + r.width() * (0.2f + 0.6f * t), r.top + r.height() * (y + 0.06f * sin(t * 9)), 0.1f + 0.85f * sin(t * PI.toFloat())) } }
+
+
+    @Test fun a_drawAndEdit() {
+        shot("01-home-empty")
+        text("New canvas"); shot("02-new-canvas"); text("Illustration"); text("Create")
+        assertNotNull(d.wait(Until.findObject(By.desc("Canvas")), 8000)); settle(1500)
+        assertEquals(3508, state().w)
+        shot("03-workspace")
+        wave(0.25f)
+        assertEquals("one stroke is one undo step", 1, state().undo.size)
+        desc("Paint"); text("Oil paint"); wave(0.4f)
+        desc("Watercolour"); wave(0.55f)
+        desc("Airbrush"); wave(0.7f)
+        desc("Pencil"); wave(0.82f)
+        assertEquals(5, state().undo.size)
+        shot("04-strokes")
+        // the old app crashed when drawing on a tile that undo had just restored
+        repeat(5) { desc("Undo") }; assertTrue(!state().canUndo); repeat(5) { desc("Redo") }; wave(0.4f); repeat(2) { desc("Undo") }; wave(0.4f)
+        desc("New layer"); assertEquals(2, state().layers.size)
+        desc("Shapes"); desc("Ellipse"); val r = canvas()
+        stroke { t -> Triple(r.left + r.width() * (0.35f + 0.25f * t), r.top + r.height() * (0.3f + 0.35f * t), 0.7f) }
+        desc("Fill"); stroke(1) { Triple(r.left + r.width() * 0.47f, r.top + r.height() * 0.47f, 0.5f) }; settle(1500)
+        shot("05-layer-shape-fill")
+        desc("Transform"); settle(1200); shot("06-transform")
+        stroke { t -> Triple(r.left + r.width() * (0.47f + 0.12f * t), r.top + r.height() * (0.47f + 0.05f * t), 0.7f) }
+        desc("Apply transform"); settle(1200)
+        desc("Selection"); desc("Lasso")
+        stroke { t -> val a = t * 6.1f; Triple(r.exactCenterX() + cos(a) * r.width() * 0.2f, r.exactCenterY() + sin(a) * r.height() * 0.25f, 0.6f) }
+        assertTrue(state().hasSelection); shot("07-selection")
+        desc("Deselect")
+    }
+
+    @Test fun b_menusAndPanels() {
+        assertNotNull(d.wait(Until.findObject(By.desc("Canvas")), 8000))
+        listOf("File", "Layer", "Filter").forEach { text(it); shot("08-menu-$it"); d.pressBack(); settle(300) }
+        text("Filter"); text("Gaussian blur…"); settle(1500); shot("09-filter"); text("Apply"); settle()
+        desc("Pen"); text("Edit brush"); settle(1200); shot("10-brush-editor"); text("Done")
+        text("Sliders"); shot("11-colour-sliders"); text("Wheel")
+        text("Navigator"); shot("12-navigator"); text("History"); shot("13-history"); text("Colour")
+        desc("Add mask"); settle(); assertTrue(state().layers.any { it.hasMask }); desc("Edit mask")
+        desc("New correction layer"); text("Hue / saturation / luminosity"); settle(900); shot("14-correction")
+        desc("Symmetry"); text("Kaleidoscope"); desc("New layer"); desc("Pen"); wave(0.3f); shot("15-symmetry")
+        desc("Symmetry"); text("Symmetry off")
+        desc("Settings"); shot("16-settings"); text("Light"); settle(); text("Done"); shot("17-light"); desc("Settings"); text("Dark"); text("Done")
+    }
+
+    @Test fun c_keepAndReopen() {
+        val before = state()
+        desc("Home"); shot("18-leave"); text("Keep in library"); settle(4000); shot("19-home")
+        d.wait(Until.findObject(By.desc("Open Untitled")), 8000).click()
+        assertNotNull(d.wait(Until.findObject(By.desc("Canvas")), 15000)); settle(2500)
+        val after = state()
+        assertEquals(before.layers.map { it.name }, after.layers.map { it.name })
+        assertEquals(before.w, after.w)
+        shot("20-reopened")
+        desc("Home"); settle(3000)
+    }
+
+    @Test fun d_hugeCanvas() {
+        text("New canvas"); text("Poster"); text("Create"); assertNotNull(d.wait(Until.findObject(By.desc("Canvas")), 8000)); settle(2000)
+        assertEquals(8000, state().w)
+        repeat(6) { i -> desc("New layer"); desc("Watercolour"); wave(0.2f + i * 0.1f); desc("Paint"); wave(0.25f + i * 0.1f) }
+        assertEquals("every layer was created", 7, state().layers.size)
+        repeat(4) { desc("Undo") }; repeat(4) { desc("Redo") }
+        val t = SystemClock.uptimeMillis(); wave(0.5f); android.util.Log.i("InkTest", "stroke on 64 MP: ${SystemClock.uptimeMillis() - t} ms, stats ${String(NativeEngine.stats())}")
+        shot("21-huge")
+        File(shots, "stats.txt").writeText(String(NativeEngine.stats()))
+        desc("Home"); text("Discard drawing"); settle(2000)
+    }
+}
