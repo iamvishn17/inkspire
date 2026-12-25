@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.Inkspire" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/shell</item>
+        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="p" xmlns:tools="http://schemas.android.com/tools">shortEdges</item>
+    </style>
+    <color name="shell">#1C1C1E</color>
+    <color name="seal">#D9482B</color>
+</resources>

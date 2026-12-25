@@ -1,0 +1,968 @@
+{
+ "keys": [
+  "kind",
+  "size",
+  "opacity",
+  "flow",
+  "hardness",
+  "spacing",
+  "roundness",
+  "angle",
+  "angleMode",
+  "tip",
+  "grain",
+  "grainStrength",
+  "grainScale",
+  "grainMode",
+  "sizeMin",
+  "sizeCurve",
+  "opacityMin",
+  "flowMin",
+  "tiltSize",
+  "tiltOpacity",
+  "velocitySize",
+  "jitterSize",
+  "jitterAngle",
+  "jitterFlow",
+  "scatter",
+  "count",
+  "jitterHue",
+  "jitterSat",
+  "jitterVal",
+  "jitterSub",
+  "mix",
+  "stretch",
+  "wetEdge",
+  "blend",
+  "stabilizer",
+  "taperIn",
+  "taperOut",
+  "maxMode",
+  "aa",
+  "strength",
+  "airbrush",
+  "target"
+ ],
+ "defaults": {
+  "kind": 0,
+  "size": 20,
+  "opacity": 1,
+  "flow": 1,
+  "hardness": 1,
+  "spacing": 0.08,
+  "roundness": 1,
+  "angle": 0,
+  "angleMode": 0,
+  "tip": 0,
+  "grain": 0,
+  "grainStrength": 0,
+  "grainScale": 1,
+  "grainMode": 1,
+  "sizeMin": 1,
+  "sizeCurve": 1,
+  "opacityMin": 1,
+  "flowMin": 1,
+  "tiltSize": 0,
+  "tiltOpacity": 0,
+  "velocitySize": 0,
+  "jitterSize": 0,
+  "jitterAngle": 0,
+  "jitterFlow": 0,
+  "scatter": 0,
+  "count": 1,
+  "jitterHue": 0,
+  "jitterSat": 0,
+  "jitterVal": 0,
+  "jitterSub": 0,
+  "mix": 0,
+  "stretch": 0.5,
+  "wetEdge": 0,
+  "blend": 0,
+  "stabilizer": 8,
+  "taperIn": 0,
+  "taperOut": 0,
+  "maxMode": 0,
+  "aa": 1,
+  "strength": 0.8,
+  "airbrush": 0,
+  "target": 0
+ },
+ "groups": [
+  {
+   "name": "Pen",
+   "icon": "pen",
+   "brushes": [
+    {
+     "name": "G-pen",
+     "p": {
+      "size": 12,
+      "sizeMin": 0.04,
+      "sizeCurve": 1.25,
+      "spacing": 0.05,
+      "stabilizer": 14
+     }
+    },
+    {
+     "name": "Real G-pen",
+     "p": {
+      "size": 14,
+      "sizeMin": 0.03,
+      "sizeCurve": 1.5,
+      "spacing": 0.04,
+      "grain": 1,
+      "grainStrength": 0.22,
+      "grainMode": 1,
+      "jitterSize": 0.05,
+      "stabilizer": 12
+     }
+    },
+    {
+     "name": "Mapping pen",
+     "p": {
+      "size": 6,
+      "sizeMin": 0.1,
+      "sizeCurve": 0.9,
+      "spacing": 0.06,
+      "stabilizer": 18
+     }
+    },
+    {
+     "name": "Fineliner",
+     "p": {
+      "size": 6,
+      "spacing": 0.06,
+      "stabilizer": 12
+     }
+    },
+    {
+     "name": "Brush pen",
+     "p": {
+      "size": 36,
+      "sizeMin": 0.02,
+      "sizeCurve": 1.7,
+      "spacing": 0.03,
+      "taperOut": 0.6,
+      "stabilizer": 22
+     }
+    },
+    {
+     "name": "Calligraphy",
+     "p": {
+      "size": 30,
+      "roundness": 0.18,
+      "angle": -40,
+      "spacing": 0.03,
+      "sizeMin": 0.75,
+      "stabilizer": 16
+     }
+    },
+    {
+     "name": "Dry ink",
+     "p": {
+      "size": 34,
+      "tip": 6,
+      "angleMode": 1,
+      "spacing": 0.03,
+      "sizeMin": 0.25,
+      "sizeCurve": 1.2,
+      "flow": 0.55,
+      "opacityMin": 0.55,
+      "stabilizer": 10
+     }
+    },
+    {
+     "name": "Pixel pen",
+     "p": {
+      "size": 1,
+      "aa": 0,
+      "spacing": 0.3,
+      "stabilizer": 0
+     }
+    }
+   ]
+  },
+  {
+   "name": "Pencil",
+   "icon": "pencil",
+   "brushes": [
+    {
+     "name": "HB pencil",
+     "p": {
+      "size": 9,
+      "tip": 3,
+      "angleMode": 3,
+      "spacing": 0.1,
+      "sizeMin": 0.55,
+      "opacityMin": 0.15,
+      "flow": 0.8,
+      "grain": 1,
+      "grainStrength": 0.4,
+      "grainScale": 0.8,
+      "tiltSize": 1.4,
+      "tiltOpacity": 0.7,
+      "stabilizer": 5
+     }
+    },
+    {
+     "name": "Mechanical pencil",
+     "p": {
+      "size": 4,
+      "hardness": 0.75,
+      "spacing": 0.12,
+      "sizeMin": 0.7,
+      "opacityMin": 0.2,
+      "flow": 0.8,
+      "grain": 1,
+      "grainStrength": 0.38,
+      "grainScale": 0.7,
+      "stabilizer": 6
+     }
+    },
+    {
+     "name": "Soft 6B",
+     "p": {
+      "size": 24,
+      "tip": 3,
+      "angleMode": 3,
+      "spacing": 0.12,
+      "sizeMin": 0.45,
+      "opacityMin": 0.1,
+      "flow": 0.6,
+      "grain": 4,
+      "grainStrength": 0.6,
+      "tiltSize": 1.2,
+      "tiltOpacity": 0.5,
+      "stabilizer": 4
+     }
+    },
+    {
+     "name": "Sketch pencil",
+     "p": {
+      "size": 14,
+      "tip": 13,
+      "angleMode": 3,
+      "spacing": 0.1,
+      "sizeMin": 0.35,
+      "opacityMin": 0.15,
+      "flow": 0.55,
+      "grain": 1,
+      "grainStrength": 0.5,
+      "stabilizer": 4
+     }
+    },
+    {
+     "name": "Coloured pencil",
+     "p": {
+      "size": 18,
+      "hardness": 0.6,
+      "spacing": 0.1,
+      "sizeMin": 0.6,
+      "opacityMin": 0.15,
+      "flow": 0.55,
+      "grain": 4,
+      "grainStrength": 0.62,
+      "grainScale": 1.2,
+      "jitterVal": 0.05,
+      "tiltSize": 1,
+      "stabilizer": 4
+     }
+    },
+    {
+     "name": "Charcoal",
+     "p": {
+      "size": 60,
+      "tip": 3,
+      "angleMode": 3,
+      "spacing": 0.08,
+      "sizeMin": 0.5,
+      "opacityMin": 0.2,
+      "flow": 0.45,
+      "grain": 4,
+      "grainStrength": 0.7,
+      "grainScale": 1.6,
+      "stabilizer": 3
+     }
+    },
+    {
+     "name": "Chalk",
+     "p": {
+      "size": 48,
+      "tip": 5,
+      "angleMode": 1,
+      "jitterAngle": 0.03,
+      "spacing": 0.07,
+      "sizeMin": 0.7,
+      "opacityMin": 0.4,
+      "flow": 0.6,
+      "grain": 3,
+      "grainStrength": 0.6,
+      "stabilizer": 3
+     }
+    },
+    {
+     "name": "Crayon",
+     "p": {
+      "size": 34,
+      "tip": 13,
+      "angleMode": 3,
+      "spacing": 0.07,
+      "sizeMin": 0.75,
+      "opacityMin": 0.4,
+      "flow": 0.7,
+      "grain": 3,
+      "grainStrength": 0.62,
+      "grainScale": 0.7,
+      "jitterVal": 0.04,
+      "stabilizer": 4
+     }
+    }
+   ]
+  },
+  {
+   "name": "Paint",
+   "icon": "brush",
+   "brushes": [
+    {
+     "name": "Round opaque",
+     "p": {
+      "size": 50,
+      "hardness": 0.88,
+      "spacing": 0.06,
+      "sizeMin": 0.25,
+      "flow": 0.9,
+      "stabilizer": 6
+     }
+    },
+    {
+     "name": "Gouache",
+     "p": {
+      "size": 60,
+      "hardness": 0.8,
+      "spacing": 0.05,
+      "sizeMin": 0.45,
+      "flow": 0.7,
+      "mix": 0.32,
+      "stretch": 0.6,
+      "grain": 2,
+      "grainStrength": 0.18,
+      "stabilizer": 6
+     }
+    },
+    {
+     "name": "Flat brush",
+     "p": {
+      "size": 70,
+      "tip": 1,
+      "roundness": 0.32,
+      "angleMode": 1,
+      "angle": 90,
+      "spacing": 0.03,
+      "sizeMin": 0.7,
+      "flow": 0.8,
+      "mix": 0.2,
+      "stretch": 0.5,
+      "stabilizer": 6
+     }
+    },
+    {
+     "name": "Oil paint",
+     "p": {
+      "size": 64,
+      "tip": 2,
+      "angleMode": 1,
+      "spacing": 0.025,
+      "sizeMin": 0.55,
+      "flow": 0.7,
+      "mix": 0.48,
+      "stretch": 0.82,
+      "jitterVal": 0.04,
+      "stabilizer": 6
+     }
+    },
+    {
+     "name": "Oil bristle",
+     "p": {
+      "size": 80,
+      "tip": 6,
+      "angleMode": 1,
+      "angle": 0,
+      "spacing": 0.02,
+      "sizeMin": 0.6,
+      "flow": 0.35,
+      "mix": 0.35,
+      "stretch": 0.85,
+      "jitterVal": 0.05,
+      "stabilizer": 6
+     }
+    },
+    {
+     "name": "Dry brush",
+     "p": {
+      "size": 80,
+      "tip": 2,
+      "angleMode": 1,
+      "spacing": 0.03,
+      "sizeMin": 0.6,
+      "flow": 0.35,
+      "opacityMin": 0.3,
+      "grain": 2,
+      "grainStrength": 0.55,
+      "stabilizer": 5
+     }
+    },
+    {
+     "name": "Palette knife",
+     "p": {
+      "size": 90,
+      "tip": 1,
+      "roundness": 0.12,
+      "angle": 20,
+      "spacing": 0.015,
+      "flow": 0.8,
+      "mix": 0.55,
+      "stretch": 0.92,
+      "stabilizer": 8
+     }
+    },
+    {
+     "name": "Impasto dab",
+     "p": {
+      "size": 60,
+      "tip": 13,
+      "angleMode": 1,
+      "spacing": 0.12,
+      "sizeMin": 0.6,
+      "flow": 0.9,
+      "jitterVal": 0.1,
+      "jitterSat": 0.06,
+      "jitterAngle": 0.05,
+      "stabilizer": 4
+     }
+    }
+   ]
+  },
+  {
+   "name": "Watercolour",
+   "icon": "drop",
+   "brushes": [
+    {
+     "name": "Transparent wash",
+     "p": {
+      "size": 90,
+      "hardness": 0.55,
+      "spacing": 0.05,
+      "sizeMin": 0.4,
+      "opacity": 0.55,
+      "flow": 0.35,
+      "flowMin": 0.3,
+      "wetEdge": 0.55,
+      "blend": 2,
+      "grain": 3,
+      "grainStrength": 0.2,
+      "grainMode": 0,
+      "stabilizer": 8
+     }
+    },
+    {
+     "name": "Wet edge",
+     "p": {
+      "size": 70,
+      "hardness": 0.92,
+      "spacing": 0.05,
+      "sizeMin": 0.45,
+      "opacity": 0.6,
+      "flow": 0.5,
+      "wetEdge": 0.95,
+      "blend": 2,
+      "stabilizer": 10
+     }
+    },
+    {
+     "name": "Watery round",
+     "p": {
+      "size": 80,
+      "hardness": 0.35,
+      "spacing": 0.05,
+      "sizeMin": 0.4,
+      "opacity": 0.9,
+      "flow": 0.35,
+      "flowMin": 0.2,
+      "mix": 0.6,
+      "stretch": 0.75,
+      "stabilizer": 8
+     }
+    },
+    {
+     "name": "Blooming",
+     "p": {
+      "size": 130,
+      "tip": 12,
+      "angleMode": 3,
+      "spacing": 0.1,
+      "sizeMin": 0.6,
+      "opacity": 0.6,
+      "flow": 0.22,
+      "wetEdge": 0.5,
+      "blend": 2,
+      "grain": 3,
+      "grainStrength": 0.35,
+      "grainMode": 0,
+      "jitterSize": 0.3,
+      "stabilizer": 6
+     }
+    },
+    {
+     "name": "Dry wash",
+     "p": {
+      "size": 90,
+      "tip": 6,
+      "angleMode": 1,
+      "spacing": 0.03,
+      "sizeMin": 0.6,
+      "opacity": 0.55,
+      "flow": 0.3,
+      "blend": 2,
+      "grain": 3,
+      "grainStrength": 0.55,
+      "stabilizer": 6
+     }
+    },
+    {
+     "name": "Ink wash",
+     "p": {
+      "size": 80,
+      "hardness": 0.45,
+      "spacing": 0.04,
+      "sizeMin": 0.1,
+      "sizeCurve": 1.4,
+      "opacity": 0.8,
+      "flow": 0.35,
+      "flowMin": 0.15,
+      "wetEdge": 0.35,
+      "mix": 0.3,
+      "stretch": 0.8,
+      "stabilizer": 12
+     }
+    }
+   ]
+  },
+  {
+   "name": "Airbrush",
+   "icon": "spray",
+   "brushes": [
+    {
+     "name": "Soft airbrush",
+     "p": {
+      "size": 200,
+      "hardness": 0,
+      "spacing": 0.06,
+      "flow": 0.12,
+      "flowMin": 0.1,
+      "airbrush": 1,
+      "stabilizer": 4
+     }
+    },
+    {
+     "name": "Medium airbrush",
+     "p": {
+      "size": 120,
+      "hardness": 0.45,
+      "spacing": 0.05,
+      "flow": 0.22,
+      "flowMin": 0.15,
+      "airbrush": 1,
+      "stabilizer": 4
+     }
+    },
+    {
+     "name": "Spray",
+     "p": {
+      "size": 160,
+      "tip": 11,
+      "angleMode": 3,
+      "spacing": 0.09,
+      "flow": 0.8,
+      "flowMin": 0.3,
+      "airbrush": 1,
+      "stabilizer": 0
+     }
+    },
+    {
+     "name": "Splatter",
+     "p": {
+      "size": 180,
+      "tip": 4,
+      "angleMode": 3,
+      "spacing": 0.45,
+      "jitterSize": 0.6,
+      "scatter": 0.35,
+      "flow": 0.95,
+      "stabilizer": 0
+     }
+    },
+    {
+     "name": "Tone noise",
+     "p": {
+      "size": 160,
+      "hardness": 0.1,
+      "spacing": 0.08,
+      "flow": 0.35,
+      "flowMin": 0.2,
+      "grain": 5,
+      "grainStrength": 0.55,
+      "stabilizer": 0
+     }
+    },
+    {
+     "name": "Glow",
+     "p": {
+      "size": 160,
+      "hardness": 0,
+      "spacing": 0.06,
+      "flow": 0.1,
+      "flowMin": 0.1,
+      "blend": 12,
+      "airbrush": 1,
+      "stabilizer": 4
+     }
+    }
+   ]
+  },
+  {
+   "name": "Marker",
+   "icon": "marker",
+   "brushes": [
+    {
+     "name": "Alcohol marker",
+     "p": {
+      "size": 44,
+      "hardness": 0.95,
+      "roundness": 0.75,
+      "angle": 30,
+      "spacing": 0.04,
+      "opacity": 0.55,
+      "maxMode": 1,
+      "blend": 2,
+      "stabilizer": 8
+     }
+    },
+    {
+     "name": "Chisel marker",
+     "p": {
+      "size": 48,
+      "tip": 1,
+      "roundness": 0.3,
+      "angle": -45,
+      "spacing": 0.02,
+      "opacity": 0.7,
+      "maxMode": 1,
+      "blend": 2,
+      "stabilizer": 8
+     }
+    },
+    {
+     "name": "Highlighter",
+     "p": {
+      "size": 50,
+      "tip": 1,
+      "roundness": 0.45,
+      "angle": 80,
+      "spacing": 0.03,
+      "opacity": 0.45,
+      "maxMode": 1,
+      "blend": 2,
+      "stabilizer": 14
+     }
+    },
+    {
+     "name": "Paint marker",
+     "p": {
+      "size": 26,
+      "hardness": 0.97,
+      "spacing": 0.05,
+      "sizeMin": 0.85,
+      "stabilizer": 10
+     }
+    },
+    {
+     "name": "Halftone",
+     "p": {
+      "size": 140,
+      "hardness": 0.6,
+      "spacing": 0.05,
+      "flow": 0.5,
+      "opacityMin": 0.25,
+      "grain": 7,
+      "grainStrength": 0.75,
+      "stabilizer": 4
+     }
+    }
+   ]
+  },
+  {
+   "name": "Blend",
+   "icon": "blend",
+   "brushes": [
+    {
+     "name": "Blender",
+     "p": {
+      "kind": 2,
+      "size": 70,
+      "hardness": 0.3,
+      "spacing": 0.03,
+      "strength": 0.62,
+      "flowMin": 0.35,
+      "stabilizer": 4
+     }
+    },
+    {
+     "name": "Finger smudge",
+     "p": {
+      "kind": 2,
+      "size": 50,
+      "hardness": 0.55,
+      "spacing": 0.04,
+      "strength": 0.9,
+      "flowMin": 0.4,
+      "stabilizer": 3
+     }
+    },
+    {
+     "name": "Bristle blend",
+     "p": {
+      "kind": 2,
+      "size": 80,
+      "tip": 2,
+      "angleMode": 1,
+      "spacing": 0.04,
+      "strength": 0.85,
+      "flowMin": 0.4,
+      "stabilizer": 3
+     }
+    },
+    {
+     "name": "Water blend",
+     "p": {
+      "size": 90,
+      "hardness": 0.2,
+      "spacing": 0.05,
+      "flow": 0.5,
+      "mix": 1,
+      "stretch": 0.88,
+      "flowMin": 0.3,
+      "stabilizer": 5
+     }
+    },
+    {
+     "name": "Blur",
+     "p": {
+      "kind": 3,
+      "size": 100,
+      "hardness": 0.2,
+      "spacing": 0.12,
+      "strength": 0.8,
+      "flowMin": 0.3,
+      "stabilizer": 3
+     }
+    }
+   ]
+  },
+  {
+   "name": "Effects",
+   "icon": "sparkle",
+   "brushes": [
+    {
+     "name": "Sparkle",
+     "p": {
+      "size": 70,
+      "tip": 8,
+      "angleMode": 0,
+      "spacing": 1.1,
+      "jitterSize": 0.75,
+      "scatter": 1.3,
+      "jitterFlow": 0.4,
+      "blend": 12,
+      "stabilizer": 0
+     }
+    },
+    {
+     "name": "Foliage",
+     "p": {
+      "size": 60,
+      "tip": 7,
+      "angleMode": 3,
+      "spacing": 0.35,
+      "jitterSize": 0.5,
+      "scatter": 0.8,
+      "jitterHue": 0.05,
+      "jitterVal": 0.22,
+      "jitterSub": 0.35,
+      "stabilizer": 0
+     }
+    },
+    {
+     "name": "Grass",
+     "p": {
+      "size": 110,
+      "tip": 10,
+      "angleMode": 0,
+      "jitterAngle": 0.05,
+      "spacing": 0.22,
+      "jitterSize": 0.45,
+      "jitterVal": 0.2,
+      "jitterHue": 0.03,
+      "stabilizer": 4
+     }
+    },
+    {
+     "name": "Cloud",
+     "p": {
+      "size": 220,
+      "tip": 9,
+      "angleMode": 3,
+      "spacing": 0.14,
+      "jitterSize": 0.4,
+      "scatter": 0.25,
+      "flow": 0.16,
+      "flowMin": 0.3,
+      "stabilizer": 4
+     }
+    },
+    {
+     "name": "Snow",
+     "p": {
+      "size": 18,
+      "hardness": 0.55,
+      "spacing": 1.6,
+      "jitterSize": 0.8,
+      "scatter": 5,
+      "count": 3,
+      "jitterFlow": 0.5,
+      "stabilizer": 0
+     }
+    },
+    {
+     "name": "Confetti",
+     "p": {
+      "size": 26,
+      "tip": 1,
+      "roundness": 0.5,
+      "angleMode": 3,
+      "spacing": 0.9,
+      "scatter": 2.4,
+      "count": 2,
+      "jitterSize": 0.5,
+      "jitterHue": 1,
+      "stabilizer": 0
+     }
+    }
+   ]
+  },
+  {
+   "name": "Liquify",
+   "icon": "liquify",
+   "brushes": [
+    {
+     "name": "Push",
+     "p": {
+      "kind": 4,
+      "size": 200,
+      "hardness": 0.1,
+      "spacing": 0.05,
+      "strength": 0.95,
+      "stabilizer": 0
+     }
+    },
+    {
+     "name": "Bloat",
+     "p": {
+      "kind": 5,
+      "size": 200,
+      "hardness": 0.1,
+      "spacing": 0.06,
+      "strength": 0.6,
+      "airbrush": 1,
+      "stabilizer": 0
+     }
+    },
+    {
+     "name": "Pinch",
+     "p": {
+      "kind": 6,
+      "size": 200,
+      "hardness": 0.1,
+      "spacing": 0.06,
+      "strength": 0.6,
+      "airbrush": 1,
+      "stabilizer": 0
+     }
+    },
+    {
+     "name": "Twirl",
+     "p": {
+      "kind": 7,
+      "size": 200,
+      "hardness": 0.1,
+      "spacing": 0.06,
+      "strength": 0.6,
+      "airbrush": 1,
+      "stabilizer": 0
+     }
+    }
+   ]
+  },
+  {
+   "name": "Eraser",
+   "icon": "eraser",
+   "brushes": [
+    {
+     "name": "Hard eraser",
+     "p": {
+      "kind": 1,
+      "size": 40,
+      "spacing": 0.05,
+      "sizeMin": 0.4,
+      "stabilizer": 4
+     }
+    },
+    {
+     "name": "Soft eraser",
+     "p": {
+      "kind": 1,
+      "size": 140,
+      "hardness": 0,
+      "spacing": 0.06,
+      "flow": 0.2,
+      "flowMin": 0.15,
+      "stabilizer": 4
+     }
+    },
+    {
+     "name": "Kneaded eraser",
+     "p": {
+      "kind": 1,
+      "size": 70,
+      "tip": 3,
+      "angleMode": 3,
+      "spacing": 0.08,
+      "flow": 0.25,
+      "flowMin": 0.2,
+      "grain": 1,
+      "grainStrength": 0.35,
+      "stabilizer": 4
+     }
+    },
+    {
+     "name": "Pixel eraser",
+     "p": {
+      "kind": 1,
+      "size": 2,
+      "aa": 0,
+      "spacing": 0.3,
+      "stabilizer": 0
+     }
+    }
+   ]
+  }
+ ]
+}

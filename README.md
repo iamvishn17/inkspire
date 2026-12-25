@@ -1,37 +1,34 @@
 # Inkspire
 
-**Inkspire** is an Android-first professional digital illustration application.
+A drawing and illustration studio for Android tablets.
 
-## Current development target
+This branch, `studio-1.0`, is a new version line. It replaces the 0.0.x Kotlin engine with a native C++ one and has a new interface. Older branches are unchanged.
 
-- Version: **0.0.1**
-- Channel: **Developer build**
-- Platform: **Android tablets**
-- UI direction: Clip Studio Paint-inspired desktop-style workspace, adapted for touch and stylus.
+## Layout
 
-## Initial implementation
+| Path | What it holds |
+|---|---|
+| `app/src/main/cpp/core.*` | Tiles, memory budget, compression, swap file |
+| `app/src/main/cpp/engine.*` | Layers, history, compositing |
+| `app/src/main/cpp/brush.*`, `tips.cpp` | Strokes, tips, paper textures |
+| `app/src/main/cpp/ops.cpp` | Fill, selection, transform, gradient, filters |
+| `app/src/main/cpp/io.*` | `.ink`, PNG and PSD files |
+| `app/src/main/cpp/renderer.*` | OpenGL ES canvas view |
+| `app/src/main/java/com/inkspire/studio` | App state, input, library, interface |
+| `tools/make_brushes.py` | Source of the built-in brushes |
+| `native-tests/` | Engine tests that run on a computer |
 
-The first development baseline includes:
-- First-run local profile creation
-- Recent-project home screen
-- New document dialog with dimensions and DPI
-- Drawing workspace with tool rail, canvas and layer panel
-- Pen, pencil, brush and eraser selection
-- Android MotionEvent pressure input
-- Basic undo snapshots
-- PNG save/export
-- GitHub Actions debug APK build
+## Rules the engine relies on
 
-## Important limitations of this baseline
+- Pixels live in 256 px tiles shared copy-on-write. An undo step holds references, not copies.
+- Every document call takes `Engine::mu`. `TilePool::trim()` may only run while it is held.
+- The saver works on a snapshot and never holds the lock while writing.
+- A save appends changed tiles and then a new index. A save that is cut short leaves the previous one readable.
 
-This is an early engineering baseline, not a feature-complete commercial art application. Multi-layer compositing, real project serialization, import pipelines, advanced brush dynamics, selection/transform, color management, recovery, and PSD/KRA/CLIP compatibility still require implementation and testing. The local account is a device-local prototype, not a cloud identity system.
+## Test and build
 
-## Build
+    native-tests/run.sh asan           # correctness, damaged files, random sessions
+    native-tests/run.sh fast huge      # timing and memory on 64 and 192 megapixel canvases
+    gradle :app:assembleRelease        # needs NDK 27.2.12479018 and CMake 3.22.1
 
-Requires JDK 17, Android SDK 35 and Gradle 8.9 or compatible.
-
-```bash
-gradle :app:assembleDebug
-```
-
-APK output: `app/build/outputs/apk/debug/app-debug.apk`
+`app/debug.keystore` is a shared test key so builds update in place. Use a private key for any store release.
