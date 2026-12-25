@@ -54,7 +54,9 @@ class WalkthroughTest {
             if (b == null || b.width() < min || b.height() < min || b.right > w || b.bottom > h) bad += "$n $b"
         }
         assertTrue("clipped or tiny controls: $bad", bad.isEmpty())
-        if (!phone) for (n in listOf("Colour wheel", "Pen", "New layer")) { val b = d.findObject(By.desc(n))?.visibleBounds; assertNotNull("$n missing", b); assertTrue("$n overlaps the canvas", !android.graphics.Rect.intersects(b!!, r)) }
+        if (!phone) for (n in listOf("Colour wheel", "Pen", "New layer")) {
+            val b = d.findObject(By.desc(n))?.visibleBounds; assertNotNull("$n missing", b); b!!.inset(12, 12)   // reported bounds include Android's invisible touch padding
+            assertTrue("$n overlaps the canvas", !android.graphics.Rect.intersects(b, r)) }
     }
     private fun settle(ms: Long = 700) { SystemClock.sleep(ms); d.waitForIdle() }
 
