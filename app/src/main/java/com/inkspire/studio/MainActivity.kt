@@ -16,7 +16,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,7 +47,8 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (state == null) fromIntent(intent)
         setContent {
-            InkTheme(s.prefs.theme) {
+            val base = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(base.density * s.prefs.uiScale, base.fontScale)) { InkTheme(s.prefs.theme) {
                 Box(Modifier.fillMaxSize().background(Ink.c.shell)) {
                     if (s.isOpen) Workspace(s) else Home(s)
                     s.busy?.let { b ->
@@ -59,7 +63,7 @@ class MainActivity : ComponentActivity() {
                         Label(m, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 84.dp, start = 20.dp, end = 20.dp).shadow(12.dp, RoundedCornerShape(10.dp)).clip(RoundedCornerShape(10.dp)).background(Ink.c.raised).padding(horizontal = 18.dp, vertical = 12.dp), lines = 4)
                     }
                 }
-            }
+            } }
         }
     }
 
@@ -106,7 +110,7 @@ class MainActivity : ComponentActivity() {
             KeyEvent.KEYCODE_RIGHT_BRACKET -> s.stepSize(true)
             KeyEvent.KEYCODE_X -> s.swapColors()
             KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_FORWARD_DEL -> if (e.isAltPressed) s.layer(Op.FILL, s.doc.active, s.color) else s.layer(Op.CLEAR)
-            KeyEvent.KEYCODE_TAB -> { val on = s.prefs.leftDock || s.prefs.rightDock; s.prefs.leftDock = !on; s.prefs.rightDock = !on }
+            KeyEvent.KEYCODE_TAB -> s.togglePanels()
             KeyEvent.KEYCODE_ENTER -> if (s.transform != null) s.endTransform(true) else return false
             KeyEvent.KEYCODE_ESCAPE -> if (s.transform != null) s.endTransform(false) else s.deselect()
             else -> { val ch = e.unicodeChar.toChar().uppercaseChar(); Tool.entries.firstOrNull { it.key == ch }?.let { s.pickTool(it) } ?: return false }

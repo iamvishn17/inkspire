@@ -236,7 +236,9 @@ fun BrushEditor(s: Studio, onTip: () -> Unit, onClose: () -> Unit) {
                 Section("Paper")
                 Dropdown(GRAIN_NAMES[b[BP.GRAIN].toInt().coerceIn(0, GRAIN_NAMES.size - 1)], GRAIN_NAMES.mapIndexed { i, n -> i.toFloat() to n }, b[BP.GRAIN]) { s.setParam(BP.GRAIN, it) }
                 P("Strength", BP.GRAIN_STRENGTH); P("Scale", BP.GRAIN_SCALE, 0.2f, 5f)
-                Segments(listOf(1f, 0f), b[BP.GRAIN_MODE], label = { if (it == 1f) "Catch on peaks" else "Tint" }) { s.setParam(BP.GRAIN_MODE, it) }
+                Segments(listOf(2f, 1f, 0f), b[BP.GRAIN_MODE], label = { listOf("Tint", "Peaks", "Tooth")[it.toInt()] }) { s.setParam(BP.GRAIN_MODE, it) }
+                Section("Ink and character")
+                P("Rough ink edge", BP.FRAY); P("Dry streaks", BP.STREAK); P("Ink pools when slow", BP.POOL); P("Unevenness", BP.UNEVEN)
                 Section("Colour")
                 BlendPicker(b[BP.BLEND].toInt(), false) { s.setParam(BP.BLEND, it.toFloat()) }
                 P("Mix with canvas", BP.MIX); P("Colour stretch", BP.STRETCH, 0f, 0.98f); P("Watercolour edge", BP.WET_EDGE)

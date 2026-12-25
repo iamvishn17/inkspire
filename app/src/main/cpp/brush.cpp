@@ -30,6 +30,18 @@ Stroke::Stroke(Engine& e, const Brush& b, uint32_t c1, uint32_t c2) : e_(e), b_(
              (b_[BP_JITTER_HUE] > 0 || b_[BP_JITTER_SAT] > 0 || b_[BP_JITTER_VAL] > 0 || b_[BP_JITTER_SUB] > 0 || b_[BP_MIX] > 0);
     if (target_ == T_LAYER && b_[BP_WET_EDGE] > 0) wet_ = clampi(int(b_[BP_SIZE] * 0.045f + 1.5f), 1, 14);
     rng_ = uint32_t(nowMs() * 1000) | 1u;
+    seed_ = rng_;
+    if (b_[BP_FRAY] > 0) fibre_ = grainTexture(1);
+    if (b_[BP_STREAK] > 0) for (auto& t : lanes_) {
+        float a = rnd(), b = rnd(), c = rnd();
+        for (int i = 0; i <= 256; i++) {      // broad dry bands with finer lines inside them
+            if (i % 37 == 0) a = rnd();
+            if (i % 11 == 0) b = rnd();
+            if (i % 4 == 0) c = rnd();
+            float want = 0.45f * a + 0.35f * b + 0.2f * c;
+            t[i] = i ? t[i - 1] + (want - t[i - 1]) * 0.45f : want;
+        }
+    }
     int tip = int(b_[BP_TIP]);
     if (tip > 0) {
         const uint8_t* t = builtinTip(tip);
@@ -50,7 +62,7 @@ Stroke::Stroke(Engine& e, const Brush& b, uint32_t c1, uint32_t c2) : e_(e), b_(
 // ---------------------------------------------------------------- input smoothing and spacing
 float Stroke::smoothTo(const P& in) {
     float s = clampf(b_[BP_STABILIZER], 0, 100), k = 1.f / (1.f + s * 0.22f);
-    float kp = std::max(k, 0.35f);
+    float kp = std::max(k, 0.7f);      // steady the line, not the hand's pressure
     auto ease = [&](P& a, const P& b) {
         a.x += (b.x - a.x) * k; a.y += (b.y - a.y) * k;
         a.pr += (b.pr - a.pr) * kp; a.tilt += (b.tilt - a.tilt) * kp; a.az = b.az; a.t = b.t;
@@ -88,6 +100,7 @@ void Stroke::finish() {
     } else {
         if (b_[BP_STABILIZER] > 0) for (int i = 0; i < 160 && smoothTo(last_) > 0.4f; i++) {}
         segment(mid_, prev_, last_);
+        if (b_[BP_POOL] > 0 && b_[BP_FLOW] < 0.5f && length_ > 0) { blot_ = true; P p = last_; emit(p.x, p.y, prev_.pr, p.tilt, p.az, dir_, speed_); }
     }
     release(true);
 }
@@ -122,16 +135,32 @@ void Stroke::segment(const P& a, const P& c, const P& b) {
     release(false);
 }
 
+// Slow drift along the stroke, -1..1.
+float Stroke::wobble(float at, uint32_t salt) const {
+    auto h = [&](int i) { uint32_t v = (uint32_t(i) + salt) * 2654435761u ^ seed_; v ^= v >> 15; v *= 2246822519u; v ^= v >> 13; return float(v & 0xFFFF) / 32767.5f - 1; };
+    int i = int(std::floor(at));
+    float f = at - i;
+    f = f * f * (3 - 2 * f);
+    return h(i) + (h(i + 1) - h(i)) * f;
+}
+
 void Stroke::emit(float x, float y, float pr, float tilt, float az, float dir, float speed) {
     const float S = std::max(0.3f, b_[BP_SIZE]);
     float pc = std::pow(clampf(pr, 0, 1), clampf(b_[BP_SIZE_CURVE], 0.1f, 6.f));
     float size = S * (b_[BP_SIZE_MIN] + (1 - b_[BP_SIZE_MIN]) * pc);
     size *= 1 + b_[BP_TILT_SIZE] * tilt * 3;
     size *= 1 - clampf(b_[BP_VELOCITY_SIZE], -1, 1) * 0.8f * (speed / (speed + 1.5f));
+    const float slow = 1 - speed / (speed + 0.9f), pool = clampf(b_[BP_POOL], 0, 1), un = clampf(b_[BP_UNEVEN], 0, 1);
+    size *= 1 + pool * 0.16f * (slow - 0.45f);
+    if (un > 0) size *= 1 + un * 0.22f * wobble(length_ / (S * 1.6f + 14), 1);
     if (b_[BP_TAPER_IN] > 0) size *= clampf(0.04f + length_ / (b_[BP_TAPER_IN] * S), 0, 1);
     size = std::max(size, 0.25f);
     carry_ = std::max(size < 4 ? 0.35f : 0.6f, clampf(b_[BP_SPACING], 0.01f, 10.f) * size);
     float flow = b_[BP_FLOW] * (b_[BP_FLOW_MIN] + (1 - b_[BP_FLOW_MIN]) * pr);
+    flow *= 1 + pool * 0.9f * (slow - 0.45f);          // a resting tip keeps giving ink
+    if (un > 0) flow *= 1 + un * 0.55f * wobble(length_ / (S * 2.5f + 22), 77);
+    if (blot_ && pool > 0 && flow < 0.5f) flow = std::max(flow, 1 - std::pow(1 - clampf(flow, 0, 0.99f), 1 + 3 * pool));   // ink wells up where the tip lands and lifts
+    blot_ = false;
     float cap = (b_[BP_OPACITY_MIN] + (1 - b_[BP_OPACITY_MIN]) * pr) * (1 - 0.7f * b_[BP_TILT_OPACITY] * tilt);
     int n = clampi(int(b_[BP_COUNT] + 0.5f), 1, 32);
     for (int i = 0; i < n; i++) {
@@ -139,6 +168,7 @@ void Stroke::emit(float x, float y, float pr, float tilt, float az, float dir, f
         d.size = size * (1 - b_[BP_JITTER_SIZE] * rnd());
         d.flow = clampf(flow * (1 - b_[BP_JITTER_FLOW] * rnd()), 0, 1);
         d.cap = clampf(cap, 0, 1);
+        d.press = pr;
         d.round = clampf(b_[BP_ROUNDNESS], 0.03f, 1);
         float ang = b_[BP_ANGLE] * 0.0174533f;
         int mode = int(b_[BP_ANGLE_MODE]);
@@ -147,6 +177,7 @@ void Stroke::emit(float x, float y, float pr, float tilt, float az, float dir, f
         else if (mode == 3) ang += rnd() * 6.28319f;
         d.angle = ang + (rnd() - 0.5f) * 6.28319f * b_[BP_JITTER_ANGLE];
         d.x = x; d.y = y;
+        if (b_[BP_TILT_SIZE] > 0 && tilt > 0.25f) { float o = (tilt - 0.25f) * 0.35f * size; d.x += std::cos(az) * o; d.y += std::sin(az) * o; }   // the side of the lead
         if (b_[BP_SCATTER] > 0) {
             float a = rnd() * 6.28319f, r = std::sqrt(rnd()) * b_[BP_SCATTER] * S;
             d.x += std::cos(a) * r; d.y += std::sin(a) * r;
@@ -337,7 +368,11 @@ void Stroke::raster(const Dab& d0) {
     const bool maxMode = b_[BP_MAX_MODE] > 0.5f;
     const float cap = d.cap * 65535.f, flow = d.flow, gs = clampf(b_[BP_GRAIN_STRENGTH], 0, 1);
     const float inv = 1.f / clampf(b_[BP_GRAIN_SCALE], 0.1f, 8.f);
-    const bool height = int(b_[BP_GRAIN_MODE]) == GRAIN_HEIGHT;
+    const bool height = int(b_[BP_GRAIN_MODE]) == GRAIN_HEIGHT, tooth = grain_ && int(b_[BP_GRAIN_MODE]) == GRAIN_TOOTH;
+    const float fray = clampf(b_[BP_FRAY], 0, 1), streak = clampf(b_[BP_STREAK], 0, 1);
+    const float reach = (1 - std::pow(clampf(d.press, 0, 1), 0.75f)) * gs * 0.85f + gs * 0.06f;
+    const bool across = int(b_[BP_ANGLE_MODE]) == 1;
+    const float lane2 = 0.5f + 0.5f * wobble(d.dist / (b_[BP_SIZE] * 3 + 40), 501);
     const float col[3] = {d.r, d.g, d.b};
 
     struct Job { Cell* c; IRect r; };
@@ -359,6 +394,21 @@ void Stroke::raster(const Dab& d0) {
             float top = 0;
             for (int i = 0; i < n; i++) top = std::max(top, m[i]);
             if (top <= 0) continue;
+            float cv[TS];
+            for (int i = 0; i < n; i++) cv[i] = cap;
+            if (fibre_) {
+                const uint8_t* fr = fibre_ + (y & 511) * 512;
+                for (int i = 0; i < n; i++) if (m[i] > 0) m[i] = clampf((m[i] - 0.5f + (fr[(r.x0 + i) & 511] * (1 / 255.f) - 0.5f) * fray) * 3.2f + 0.5f, 0, 1);
+            }
+            if (streak > 0) {
+                float dy = y + 0.5f - sh.cy;
+                for (int i = 0; i < n; i++) {
+                    if (m[i] <= 0) continue;
+                    float dx = r.x0 + i + 0.5f - sh.cx, q = across ? (-dx * sh.sa + dy * sh.ca) * sh.iv : (dx * sh.ca + dy * sh.sa) * sh.iu;
+                    int k = clampi(int((q * 0.5f + 0.5f) * 256), 0, 256);
+                    m[i] *= 1 - streak * (lanes_[0][k] + (lanes_[1][k] - lanes_[0][k]) * lane2);
+                }
+            }
             if (grain_) {
                 float gy = y * inv;
                 int y0 = int(std::floor(gy));
@@ -372,21 +422,22 @@ void Stroke::raster(const Dab& d0) {
                     float fx = gx - x0;
                     int a = x0 & 511, b = (x0 + 1) & 511;
                     float g = ((ga[a] * (1 - fx) + ga[b] * fx) * (1 - fy) + (gb[a] * (1 - fx) + gb[b] * fx) * fy) * (1 / 255.f);
-                    if (height) m[i] = clampf((m[i] * (0.45f + 0.55f * d.cap) - (1 - g) * gs) * 2.4f, 0, 1);
+                    if (tooth) { float t = clampf((g - reach) * 2.1f + 0.12f, 0, 1); cv[i] = cap * (1 - gs + gs * t * t * (3 - 2 * t)); }
+                    else if (height) m[i] = clampf((m[i] * (0.45f + 0.55f * d.cap) - (1 - g) * gs) * 2.4f, 0, 1);
                     else m[i] *= 1 - gs * (1 - g);
                 }
             }
             int at = (y & 255) * TS + (r.x0 & 255);
             if (!color_) {
                 uint16_t* p = j.c->v.data() + at;
-                if (maxMode) for (int i = 0; i < n; i++) p[i] = uint16_t(std::max(float(p[i]), cap * flow * m[i] + 0.5f));
-                else for (int i = 0; i < n; i++) { float v = p[i]; p[i] = uint16_t(v + std::max(0.f, cap - v) * m[i] * flow + 0.5f); }
+                if (maxMode) for (int i = 0; i < n; i++) p[i] = uint16_t(std::max(float(p[i]), cv[i] * flow * m[i] + 0.5f));
+                else for (int i = 0; i < n; i++) { float v = p[i]; p[i] = uint16_t(v + std::max(0.f, cv[i] - v) * m[i] * flow + 0.5f); }
             } else {
                 uint16_t* p = j.c->v.data() + at * 4;
                 for (int i = 0; i < n; i++, p += 4) {
                     float k = m[i] * flow;
                     if (k <= 0.00002f) continue;
-                    float a0 = p[3], a1 = maxMode ? std::max(a0, cap * k) : a0 + std::max(0.f, cap - a0) * k;
+                    float a0 = p[3], a1 = maxMode ? std::max(a0, cv[i] * k) : a0 + std::max(0.f, cv[i] - a0) * k;
                     // new paint replaces what is there in proportion to its strength
                     float un = a0 > 0 ? 1.f / a0 : 0.f, t = a1 > 0 ? std::max(k, (a1 - a0) / a1) : 0.f;
                     for (int c = 0; c < 3; c++) { float cur = p[c] * un; p[c] = uint16_t(std::min(a1, (cur + (col[c] - cur) * t) * a1) + 0.5f); }
@@ -676,6 +727,7 @@ void Engine::strokeFinish(bool commit) {
     finishing_ = false;
     lastTag_.clear();
     changed();
+    packHistory();
     TilePool::get().trim();
 }
 

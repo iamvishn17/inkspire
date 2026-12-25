@@ -113,13 +113,20 @@ fun FilterPanel(s: Studio, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun SettingsDialog(s: Studio, onReport: () -> Unit, onClose: () -> Unit) {
+fun SettingsDialog(s: Studio, onReport: () -> Unit, onWheel: (() -> Unit)? = null, onClose: () -> Unit) {
     val p = s.prefs
     InkDialog("Settings", onClose, width = 520.dp, confirm = "Done", cancel = null, onConfirm = onClose) {
         Section("Look")
         Segments(listOf(0, 1, 2), p.theme, label = { listOf("Dark", "Grey", "Light")[it] }) { p.theme = it; s.canvas?.requestRender() }
+        Section("Interface size")
+        val sizes = listOf(0.7f, 0.8f, 0.9f, 1f, 1.15f, 1.3f)
+        Segments(sizes, sizes.minByOrNull { kotlin.math.abs(it - p.uiScale) }!!, label = { "${(it * 100).roundToInt()}%" }) { p.uiScale = it }
+        Section("Undo steps to keep")
+        Segments(listOf(7, 15, 30, 60, 150), p.undoSteps, label = { "$it" }) { s.setUndoSteps(it) }
+        Label("Older steps are deleted straight away. Fewer steps use less memory.", color = Ink.c.dim, style = Ink.small)
+        if (onWheel != null) TextBtn("Customise the quick wheel", Modifier.fillMaxWidth(), icon = "wheel", onClick = onWheel)
         Toggle("Left-handed layout", p.leftHanded, detail = "Tools and brushes on the right, colour and layers on the left") { p.leftHanded = it }
-        Toggle("Show brush outline while hovering", p.showCursor) { p.showCursor = it }
+        Toggle("Show the brush outline", p.showCursor) { p.showCursor = it }
         Toggle("Pixel grid when zoomed far in", p.pixelGrid) { p.pixelGrid = it; s.canvas?.requestRender() }
         Section("Pen and touch")
         InkSlider("Pen pressure", p.pressureCurve, 0.3f, 3f, decimals = 1) { p.pressureCurve = it }

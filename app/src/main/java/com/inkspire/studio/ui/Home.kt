@@ -71,7 +71,7 @@ fun Home(s: Studio) {
         }
     }
     if (creating) NewCanvasDialog({ creating = false }) { n, w, h, d, p, on -> creating = false; s.newDocument(n, w, h, d, p, on) }
-    if (settings) SettingsDialog(s, { report.launch("inkspire-report.zip") }) { settings = false }
+    if (settings) SettingsDialog(s, { report.launch("inkspire-report.zip") }, null) { settings = false }
     deleting?.let { e ->
         InkDialog(if (e.external) "Remove from library?" else "Delete this drawing?", { deleting = null }, width = 400.dp, confirm = if (e.external) "Remove" else "Delete", onConfirm = { s.library.remove(e.id); deleting = null }) {
             Label(if (e.external) "${e.name} disappears from this list. The file itself stays where it is." else "${e.name} is stored only in this app. Deleting it can't be undone.", color = c.dim, lines = 4)

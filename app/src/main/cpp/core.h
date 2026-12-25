@@ -90,6 +90,7 @@ public:
     uint8_t* resident(Tile* t);     // loads it back if needed
     void touchWrite(Tile* t);       // content is about to change
     void trim(bool force = false);  // only call when no worker is reading unpinned tiles
+    void pack(const std::vector<Tile*>& tiles);   // compress these now; same rule as trim()
     void tick() { clock_++; }
     void read(Tile* t, uint8_t* dst);   // copy out from any thread, without making the tile resident
     int64_t rawBytes() const { return raw_; }

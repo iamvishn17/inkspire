@@ -28,6 +28,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -44,6 +46,7 @@ import kotlin.math.sin
 
 /** Dialogs and file pickers that several menus share. */
 class Actions(val s: Studio) {
+    val wheel = WheelState()
     var dialog by mutableStateOf<String?>(null)
     var saveAs: () -> Unit = {}
     var export: (ExportKind) -> Unit = {}
@@ -82,15 +85,18 @@ fun rememberActions(s: Studio): Actions {
 fun Workspace(s: Studio) {
     val c = Ink.c
     val a = rememberActions(s)
-    BackHandler { if (s.transform != null) s.endTransform(false) else if (s.filter != null) s.closeFilter(false) else a.home() }
-    BoxWithConstraints(Modifier.fillMaxSize().background(c.shell).windowInsetsPadding(WindowInsets.safeDrawing)) {
+    BackHandler { if (a.wheel.open) { a.wheel.open = false; a.wheel.pinned = false } else if (s.transform != null) s.endTransform(false) else if (s.filter != null) s.closeFilter(false) else a.home() }
+    var root by remember { mutableStateOf(Offset.Zero) }
+    BoxWithConstraints(Modifier.fillMaxSize().background(c.shell).windowInsetsPadding(WindowInsets.safeDrawing).onGloballyPositioned { root = it.positionInRoot() }) {
         if (maxWidth >= 840.dp && maxHeight >= 480.dp) TabletWorkspace(s, a, maxWidth >= 1100.dp) else PhoneWorkspace(s, a)
+        WheelOverlay(s, a, a.wheel, root)
     }
     when (a.dialog) {
         "leave" -> LeaveDialog(s, a.saveAs) { a.dialog = null }
         "canvas" -> CanvasSizeDialog(s, false) { a.dialog = null }
         "image" -> CanvasSizeDialog(s, true) { a.dialog = null }
-        "settings" -> SettingsDialog(s, a.report) { a.dialog = null }
+        "wheel" -> WheelEditor(s) { a.dialog = null }
+        "settings" -> SettingsDialog(s, a.report, { a.dialog = "wheel" }) { a.dialog = null }
         "brush" -> BrushEditor(s, a.importTip) { a.dialog = null }
         "grow" -> NumberDialog("Expand selection, px", 4f, { a.dialog = null }) { s.select(Sel.GROW, it) }
         "shrink" -> NumberDialog("Shrink selection, px", 4f, { a.dialog = null }) { s.select(Sel.GROW, -it) }
@@ -128,7 +134,7 @@ private fun TopBar(s: Studio, a: Actions) {
     val d = s.doc
     val p = s.prefs
     Row(Modifier.fillMaxWidth().height(44.dp).background(c.panel).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconBtn("home", "Home") { a.home() }
+        WheelButton(s, a, a.wheel)
         IconBtn("panelL", "Tool panels", size = 34.dp) { p.leftDock = !p.leftDock }
         MenuBar(s, a)
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
@@ -249,7 +255,7 @@ fun MenuScope.MenuContent(m: String, s: Studio, a: Actions) {
             Item("Reset rotation", icon = "reset") { s.view.rotation = 0f; refresh() }
             Item("Mirror the view", icon = "flipH", checked = s.view.flipped) { s.view.flipped = !s.view.flipped; refresh() }
             MenuLine()
-            Item("Hide all panels", "Tab") { val on = s.prefs.leftDock || s.prefs.rightDock; s.prefs.leftDock = !on; s.prefs.rightDock = !on }
+            Item("Hide all panels", "Tab") { s.togglePanels() }
             MenuLine()
             Item("No grid", checked = s.prefs.gridSize == 0) { s.prefs.gridSize = 0; refresh() }
             listOf(16, 32, 64, 128, 256).forEach { g -> Item("Grid every $g px", checked = s.prefs.gridSize == g) { s.prefs.gridSize = g; refresh() } }
@@ -283,18 +289,21 @@ private fun LeftDock(s: Studio, a: Actions, width: androidx.compose.ui.unit.Dp) 
 private fun RightDock(s: Studio, width: androidx.compose.ui.unit.Dp) {
     val c = Ink.c
     var top by remember { mutableIntStateOf(0) }
-    val short = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 760
-    Column(Modifier.width(width).fillMaxHeight().background(c.panel)) {
+    BoxWithConstraints(Modifier.width(width).fillMaxHeight().background(c.panel)) {
+    // the wheel gives way on short screens; nothing below it is ever squeezed
+    val wheel = minOf(maxHeight * 0.27f, maxWidth - 24.dp).coerceIn(130.dp, 260.dp)
+    Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             listOf("Colour", "Navigator", "History").forEachIndexed { i, n ->
                 Column(Modifier.weight(1f).fillMaxHeight().clickable { top = i }, horizontalAlignment = Alignment.CenterHorizontally) { Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Label(n, color = if (top == i) c.text else c.dim, style = if (top == i) Ink.strong else Ink.body) }; Box(Modifier.size(28.dp, 2.dp).background(if (top == i) c.accent else Color.Transparent)) }
             }
         }
         Spacer(Modifier.height(4.dp))
-        when (top) { 0 -> ColorPanel(s, if (short) Modifier.heightIn(max = 300.dp) else Modifier); 1 -> NavigatorPanel(s); else -> HistoryPanel(s, Modifier.height(260.dp)) }
+        when (top) { 0 -> ColorPanel(s, wheel = wheel); 1 -> NavigatorPanel(s); else -> HistoryPanel(s, Modifier.height(260.dp)) }
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
         Panel("Layers", Modifier.fillMaxWidth()) { }
         LayerPanel(s, Modifier.weight(1f))
+    }
     }
 }
 
@@ -326,7 +335,7 @@ private fun PhoneWorkspace(s: Studio, a: Actions) {
     LaunchedEffect(s.popupTick) { sheet = null }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().height(46.dp).background(c.panel).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconBtn("home", "Home") { a.home() }
+            WheelButton(s, a, a.wheel)
             IconBtn("undo", "Undo", enabled = d.canUndo || s.transform != null) { s.undo() }; IconBtn("redo", "Redo", enabled = d.canRedo) { s.redo() }
             Label(saveLabel(s), Modifier.weight(1f).padding(horizontal = 6.dp), c.dim, Ink.small)
             SymmetryButton(s)

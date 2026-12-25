@@ -92,7 +92,8 @@ public:
     bool undo();
     bool redo();
     void clearHistory();
-    void setHistoryLimit(int n) { historyLimit_ = n; }
+    void setHistoryLimit(int n);
+    void packHistory();            // compress pixels only the undo list still needs
 
     // layers
     int addLayer(int type, const std::string& name, int adj = 0);

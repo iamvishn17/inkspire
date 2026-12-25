@@ -176,7 +176,7 @@ uint8_t* TilePool::allocRaw(uint32_t bytes) {
 void TilePool::freeRaw(uint8_t* p, uint32_t bytes) {
     raw_ -= bytes;
     const int c = bytes == uint32_t(TS * TS * 4) ? 0 : 1;
-    if (warm_[c] < 64) { freeList_[c].push_back(p); warm_[c]++; return; }
+    if (warm_[c] < 24) { freeList_[c].push_back(p); warm_[c]++; return; }
     madvise(p, bytes, MADV_DONTNEED);           // give the pages back, keep the address
     freeList_[c].insert(freeList_[c].end() - long(warm_[c]), p);
 }
@@ -300,6 +300,24 @@ void TilePool::touchWrite(Tile* t) {
     dropPacked(t);
 }
 
+void TilePool::pack(const std::vector<Tile*>& tiles) {
+    for (Tile* t : tiles) {
+        std::vector<uint8_t> buf(t->bytes + t->bytes / 200 + 64);
+        const uint8_t* px = t->px.load();
+        if (!px || t->pins > 0) continue;
+        if (!t->lz && t->spillOff < 0) {
+            int n = lzCompress(px, int(t->bytes), buf.data(), int(buf.size()));
+            if (n <= 0) continue;
+            t->lz = static_cast<uint8_t*>(malloc(size_t(n)));
+            memcpy(t->lz, buf.data(), size_t(n));
+            t->lzLen = uint32_t(n);
+            packed_ += n;
+        }
+        std::lock_guard<std::mutex> g(m_);
+        if (t->pins == 0) freeRaw(t->px.exchange(nullptr), t->bytes);
+    }
+}
+
 void TilePool::trim(bool force) {
     if (!force && raw_ <= rawBudget_) return;
     std::vector<Tile*> cold;
@@ -352,6 +370,14 @@ void TilePool::trim(bool force) {
         }
     }
     for (Tile* t : cold) if (--t->ref == 0) destroy(t);
+    if (force) {      // also hand back the blocks kept ready for reuse
+        std::lock_guard<std::mutex> g(m_);
+        for (int c = 0; c < 2; c++) {
+            size_t n = freeList_[c].size();
+            for (size_t i = n - warm_[c]; i < n; i++) madvise(freeList_[c][i], c ? size_t(TS * TS) : size_t(TS * TS * 4), MADV_DONTNEED);
+            warm_[c] = 0;
+        }
+    }
 }
 
 // --- surface -----------------------------------------------------------------------------------

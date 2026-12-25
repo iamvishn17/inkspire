@@ -46,13 +46,13 @@ import kotlin.math.sin
 
 // ---------------------------------------------------------------------- colour
 @Composable
-fun ColorPanel(s: Studio, modifier: Modifier = Modifier) {
+fun ColorPanel(s: Studio, modifier: Modifier = Modifier, wheel: androidx.compose.ui.unit.Dp = 240.dp) {
     val c = Ink.c
     var tab by remember { mutableIntStateOf(0) }
-    Column(modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Segments(listOf(0, 1, 2), tab, label = { listOf("Wheel", "Sliders", "Swatches")[it] }) { tab = it }
         when (tab) {
-            0 -> ColorWheel(s, Modifier.fillMaxWidth().heightIn(max = 250.dp).aspectRatio(1f, true).align(Alignment.CenterHorizontally))
+            0 -> ColorWheel(s, Modifier.align(Alignment.CenterHorizontally).size(wheel))
             1 -> ColorSliders(s)
             else -> SwatchGrid(s, s.swatches, true)
         }

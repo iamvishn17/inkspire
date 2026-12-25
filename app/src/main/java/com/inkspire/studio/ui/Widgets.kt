@@ -30,6 +30,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -177,11 +178,12 @@ class MenuScope(val close: () -> Unit)
 fun InkMenu(open: Boolean, onClose: () -> Unit, offset: IntOffset = IntOffset(0, 0), width: Dp = 250.dp, align: Alignment = Alignment.TopStart, content: @Composable MenuScope.() -> Unit) {
     if (!open) return
     val c = Ink.c
-    Popup(align, offset, onClose, PopupProperties(focusable = true)) {
+    val scaled = LocalDensity.current
+    Popup(align, offset, onClose, PopupProperties(focusable = true)) { CompositionLocalProvider(LocalDensity provides scaled) {
         Column(Modifier.padding(6.dp).shadow(14.dp, RoundedCornerShape(10.dp)).clip(RoundedCornerShape(10.dp)).background(c.raised).border(1.dp, c.line, RoundedCornerShape(10.dp)).width(width).heightIn(max = 620.dp).verticalScroll(rememberScrollState()).padding(vertical = 5.dp)) {
             MenuScope(onClose).content()
         }
-    }
+    } }
 }
 
 @Composable
@@ -215,7 +217,8 @@ fun BlendPicker(mode: Int, group: Boolean, modifier: Modifier = Modifier, onPick
 @Composable
 fun InkDialog(title: String, onClose: () -> Unit, width: Dp = 420.dp, confirm: String? = null, enabled: Boolean = true, cancel: String? = "Cancel", onConfirm: () -> Unit = {}, extra: (@Composable RowScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     val c = Ink.c
-    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
+    val scaled = LocalDensity.current
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) { CompositionLocalProvider(LocalDensity provides scaled) {
         Column(Modifier.padding(16.dp).widthIn(max = width).fillMaxWidth().shadow(20.dp, RoundedCornerShape(14.dp)).clip(RoundedCornerShape(14.dp)).background(c.panel).border(1.dp, c.line, RoundedCornerShape(14.dp)).padding(20.dp)) {
             Label(title, style = Ink.title, lines = 2)
             Spacer(Modifier.height(14.dp))
@@ -227,7 +230,7 @@ fun InkDialog(title: String, onClose: () -> Unit, width: Dp = 420.dp, confirm: S
                 if (confirm != null) TextBtn(confirm, primary = true, enabled = enabled, onClick = onConfirm)
             }
         }
-    }
+    } }
 }
 
 /** Dock panel with a slim header. */

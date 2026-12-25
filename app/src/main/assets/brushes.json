@@ -41,7 +41,11 @@
   "aa",
   "strength",
   "airbrush",
-  "target"
+  "target",
+  "fray",
+  "streak",
+  "pool",
+  "uneven"
  ],
  "defaults": {
   "kind": 0,
@@ -85,7 +89,11 @@
   "aa": 1,
   "strength": 0.8,
   "airbrush": 0,
-  "target": 0
+  "target": 0,
+  "fray": 0,
+  "streak": 0,
+  "pool": 0,
+  "uneven": 0
  },
  "groups": [
   {
@@ -96,64 +104,107 @@
      "name": "G-pen",
      "p": {
       "size": 12,
-      "sizeMin": 0.04,
-      "sizeCurve": 1.25,
-      "spacing": 0.05,
-      "stabilizer": 14
+      "hardness": 0.72,
+      "sizeMin": 0.03,
+      "sizeCurve": 1.35,
+      "spacing": 0.035,
+      "stabilizer": 5,
+      "fray": 0.35,
+      "pool": 0.75,
+      "velocitySize": 0.22,
+      "uneven": 0.12
      }
     },
     {
      "name": "Real G-pen",
      "p": {
       "size": 14,
+      "hardness": 0.6,
       "sizeMin": 0.03,
-      "sizeCurve": 1.5,
-      "spacing": 0.04,
-      "grain": 1,
-      "grainStrength": 0.22,
-      "grainMode": 1,
-      "jitterSize": 0.05,
-      "stabilizer": 12
+      "sizeCurve": 1.6,
+      "spacing": 0.03,
+      "stabilizer": 4,
+      "fray": 0.85,
+      "pool": 1,
+      "velocitySize": 0.3,
+      "uneven": 0.3,
+      "grain": 8,
+      "grainStrength": 0.3,
+      "grainMode": 2,
+      "grainScale": 0.8
      }
     },
     {
      "name": "Mapping pen",
      "p": {
       "size": 6,
-      "sizeMin": 0.1,
-      "sizeCurve": 0.9,
-      "spacing": 0.06,
-      "stabilizer": 18
+      "hardness": 0.75,
+      "sizeMin": 0.07,
+      "sizeCurve": 1.1,
+      "spacing": 0.05,
+      "stabilizer": 6,
+      "fray": 0.3,
+      "pool": 0.5,
+      "uneven": 0.12
      }
     },
     {
      "name": "Fineliner",
      "p": {
       "size": 6,
-      "spacing": 0.06,
-      "stabilizer": 12
+      "hardness": 0.75,
+      "spacing": 0.05,
+      "sizeMin": 0.88,
+      "stabilizer": 6,
+      "fray": 0.4,
+      "pool": 0.7,
+      "uneven": 0.1
+     }
+    },
+    {
+     "name": "Ballpoint",
+     "p": {
+      "size": 4,
+      "hardness": 0.55,
+      "spacing": 0.1,
+      "sizeMin": 0.75,
+      "opacityMin": 0.25,
+      "flow": 0.55,
+      "stabilizer": 4,
+      "grain": 8,
+      "grainStrength": 0.45,
+      "grainMode": 2,
+      "uneven": 0.7,
+      "pool": 0.5
      }
     },
     {
      "name": "Brush pen",
      "p": {
       "size": 36,
+      "hardness": 0.8,
       "sizeMin": 0.02,
       "sizeCurve": 1.7,
-      "spacing": 0.03,
-      "taperOut": 0.6,
-      "stabilizer": 22
+      "spacing": 0.025,
+      "taperOut": 0.4,
+      "stabilizer": 10,
+      "fray": 0.5,
+      "pool": 0.6,
+      "uneven": 0.18
      }
     },
     {
      "name": "Calligraphy",
      "p": {
       "size": 30,
+      "hardness": 0.85,
       "roundness": 0.18,
       "angle": -40,
-      "spacing": 0.03,
+      "spacing": 0.02,
       "sizeMin": 0.75,
-      "stabilizer": 16
+      "stabilizer": 8,
+      "fray": 0.35,
+      "pool": 0.6
      }
     },
     {
@@ -162,12 +213,14 @@
       "size": 34,
       "tip": 6,
       "angleMode": 1,
-      "spacing": 0.03,
-      "sizeMin": 0.25,
+      "spacing": 0.025,
+      "sizeMin": 0.3,
       "sizeCurve": 1.2,
-      "flow": 0.55,
-      "opacityMin": 0.55,
-      "stabilizer": 10
+      "flow": 0.6,
+      "opacityMin": 0.5,
+      "stabilizer": 5,
+      "velocitySize": 0.2,
+      "uneven": 0.4
      }
     },
     {
@@ -188,83 +241,121 @@
     {
      "name": "HB pencil",
      "p": {
-      "size": 9,
-      "tip": 3,
-      "angleMode": 3,
-      "spacing": 0.1,
+      "size": 7,
+      "hardness": 0.35,
+      "spacing": 0.12,
       "sizeMin": 0.55,
-      "opacityMin": 0.15,
-      "flow": 0.8,
-      "grain": 1,
-      "grainStrength": 0.4,
-      "grainScale": 0.8,
-      "tiltSize": 1.4,
-      "tiltOpacity": 0.7,
-      "stabilizer": 5
+      "opacityMin": 0.18,
+      "opacity": 0.88,
+      "flow": 0.42,
+      "grain": 8,
+      "grainStrength": 0.8,
+      "grainMode": 2,
+      "tiltSize": 1.8,
+      "tiltOpacity": 0.75,
+      "stabilizer": 2,
+      "uneven": 0.55,
+      "jitterFlow": 0.25
      }
     },
     {
      "name": "Mechanical pencil",
      "p": {
-      "size": 4,
-      "hardness": 0.75,
+      "size": 3.4,
+      "hardness": 0.62,
+      "spacing": 0.14,
+      "sizeMin": 0.82,
+      "opacityMin": 0.22,
+      "opacity": 0.92,
+      "flow": 0.55,
+      "grain": 8,
+      "grainStrength": 0.62,
+      "grainMode": 2,
+      "stabilizer": 2,
+      "uneven": 0.4,
+      "jitterFlow": 0.2
+     }
+    },
+    {
+     "name": "Hard 4H",
+     "p": {
+      "size": 5,
+      "hardness": 0.45,
       "spacing": 0.12,
       "sizeMin": 0.7,
-      "opacityMin": 0.2,
-      "flow": 0.8,
-      "grain": 1,
-      "grainStrength": 0.38,
-      "grainScale": 0.7,
-      "stabilizer": 6
+      "opacityMin": 0.1,
+      "opacity": 0.5,
+      "flow": 0.4,
+      "grain": 8,
+      "grainStrength": 0.7,
+      "grainMode": 2,
+      "tiltSize": 1.2,
+      "tiltOpacity": 0.6,
+      "stabilizer": 2,
+      "uneven": 0.4
      }
     },
     {
      "name": "Soft 6B",
      "p": {
-      "size": 24,
+      "size": 20,
       "tip": 3,
       "angleMode": 3,
-      "spacing": 0.12,
-      "sizeMin": 0.45,
-      "opacityMin": 0.1,
-      "flow": 0.6,
-      "grain": 4,
-      "grainStrength": 0.6,
-      "tiltSize": 1.2,
+      "spacing": 0.1,
+      "sizeMin": 0.4,
+      "opacityMin": 0.15,
+      "opacity": 0.96,
+      "flow": 0.5,
+      "grain": 8,
+      "grainStrength": 0.88,
+      "grainScale": 0.95,
+      "grainMode": 2,
+      "tiltSize": 1.6,
       "tiltOpacity": 0.5,
-      "stabilizer": 4
+      "stabilizer": 2,
+      "uneven": 0.5
      }
     },
     {
      "name": "Sketch pencil",
      "p": {
-      "size": 14,
-      "tip": 13,
-      "angleMode": 3,
+      "size": 12,
+      "hardness": 0.25,
       "spacing": 0.1,
       "sizeMin": 0.35,
-      "opacityMin": 0.15,
-      "flow": 0.55,
-      "grain": 1,
-      "grainStrength": 0.5,
-      "stabilizer": 4
+      "opacityMin": 0.12,
+      "opacity": 0.85,
+      "flow": 0.38,
+      "grain": 8,
+      "grainStrength": 0.85,
+      "grainScale": 0.9,
+      "grainMode": 2,
+      "tiltSize": 1.6,
+      "tiltOpacity": 0.6,
+      "stabilizer": 2,
+      "uneven": 0.6,
+      "jitterFlow": 0.3
      }
     },
     {
      "name": "Coloured pencil",
      "p": {
-      "size": 18,
-      "hardness": 0.6,
+      "size": 15,
+      "hardness": 0.4,
       "spacing": 0.1,
       "sizeMin": 0.6,
-      "opacityMin": 0.15,
-      "flow": 0.55,
-      "grain": 4,
-      "grainStrength": 0.62,
-      "grainScale": 1.2,
+      "opacityMin": 0.2,
+      "opacity": 0.92,
+      "flow": 0.34,
+      "grain": 8,
+      "grainStrength": 0.82,
+      "grainScale": 1.0,
+      "grainMode": 2,
       "jitterVal": 0.05,
-      "tiltSize": 1,
-      "stabilizer": 4
+      "tiltSize": 1.4,
+      "tiltOpacity": 0.4,
+      "stabilizer": 2,
+      "uneven": 0.5
      }
     },
     {
@@ -273,14 +364,17 @@
       "size": 60,
       "tip": 3,
       "angleMode": 3,
-      "spacing": 0.08,
+      "spacing": 0.07,
       "sizeMin": 0.5,
-      "opacityMin": 0.2,
-      "flow": 0.45,
+      "opacityMin": 0.25,
+      "flow": 0.42,
       "grain": 4,
-      "grainStrength": 0.7,
-      "grainScale": 1.6,
-      "stabilizer": 3
+      "grainStrength": 0.85,
+      "grainScale": 1.5,
+      "grainMode": 2,
+      "tiltSize": 0.8,
+      "stabilizer": 2,
+      "uneven": 0.5
      }
     },
     {
@@ -290,30 +384,35 @@
       "tip": 5,
       "angleMode": 1,
       "jitterAngle": 0.03,
-      "spacing": 0.07,
+      "spacing": 0.06,
       "sizeMin": 0.7,
       "opacityMin": 0.4,
-      "flow": 0.6,
+      "flow": 0.5,
       "grain": 3,
-      "grainStrength": 0.6,
-      "stabilizer": 3
+      "grainStrength": 0.8,
+      "grainScale": 0.7,
+      "grainMode": 2,
+      "stabilizer": 2,
+      "uneven": 0.5
      }
     },
     {
      "name": "Crayon",
      "p": {
       "size": 34,
-      "tip": 13,
-      "angleMode": 3,
-      "spacing": 0.07,
-      "sizeMin": 0.75,
-      "opacityMin": 0.4,
-      "flow": 0.7,
+      "hardness": 0.7,
+      "spacing": 0.06,
+      "sizeMin": 0.8,
+      "opacityMin": 0.45,
+      "flow": 0.5,
       "grain": 3,
-      "grainStrength": 0.62,
-      "grainScale": 0.7,
+      "grainStrength": 0.8,
+      "grainScale": 0.5,
+      "grainMode": 2,
       "jitterVal": 0.04,
-      "stabilizer": 4
+      "stabilizer": 2,
+      "uneven": 0.5,
+      "fray": 0.6
      }
     }
    ]
@@ -330,7 +429,9 @@
       "spacing": 0.06,
       "sizeMin": 0.25,
       "flow": 0.9,
-      "stabilizer": 6
+      "stabilizer": 6,
+      "uneven": 0.15,
+      "streak": 0.12
      }
     },
     {
@@ -345,7 +446,10 @@
       "stretch": 0.6,
       "grain": 2,
       "grainStrength": 0.18,
-      "stabilizer": 6
+      "stabilizer": 6,
+      "streak": 0.35,
+      "uneven": 0.25,
+      "fray": 0.3
      }
     },
     {
@@ -361,7 +465,9 @@
       "flow": 0.8,
       "mix": 0.2,
       "stretch": 0.5,
-      "stabilizer": 6
+      "stabilizer": 6,
+      "streak": 0.5,
+      "uneven": 0.2
      }
     },
     {
@@ -376,7 +482,9 @@
       "mix": 0.48,
       "stretch": 0.82,
       "jitterVal": 0.04,
-      "stabilizer": 6
+      "stabilizer": 6,
+      "uneven": 0.3,
+      "streak": 0.4
      }
     },
     {
@@ -421,7 +529,8 @@
       "flow": 0.8,
       "mix": 0.55,
       "stretch": 0.92,
-      "stabilizer": 8
+      "stabilizer": 8,
+      "streak": 0.5
      }
     },
     {
@@ -460,7 +569,10 @@
       "grain": 3,
       "grainStrength": 0.2,
       "grainMode": 0,
-      "stabilizer": 8
+      "stabilizer": 8,
+      "uneven": 0.45,
+      "pool": 0.7,
+      "fray": 0.5
      }
     },
     {
@@ -474,7 +586,10 @@
       "flow": 0.5,
       "wetEdge": 0.95,
       "blend": 2,
-      "stabilizer": 10
+      "stabilizer": 10,
+      "uneven": 0.35,
+      "pool": 0.8,
+      "fray": 0.6
      }
     },
     {
@@ -489,7 +604,9 @@
       "flowMin": 0.2,
       "mix": 0.6,
       "stretch": 0.75,
-      "stabilizer": 8
+      "stabilizer": 8,
+      "uneven": 0.4,
+      "pool": 0.6
      }
     },
     {
@@ -541,7 +658,10 @@
       "wetEdge": 0.35,
       "mix": 0.3,
       "stretch": 0.8,
-      "stabilizer": 12
+      "stabilizer": 12,
+      "uneven": 0.35,
+      "pool": 0.7,
+      "fray": 0.3
      }
     }
    ]
@@ -635,29 +755,81 @@
     {
      "name": "Alcohol marker",
      "p": {
-      "size": 44,
-      "hardness": 0.95,
-      "roundness": 0.75,
-      "angle": 30,
-      "spacing": 0.04,
-      "opacity": 0.55,
-      "maxMode": 1,
+      "size": 46,
+      "hardness": 0.8,
+      "roundness": 0.42,
+      "angle": -38,
+      "spacing": 0.025,
+      "sizeMin": 0.94,
+      "opacity": 0.86,
+      "flow": 0.085,
+      "wetEdge": 0.32,
       "blend": 2,
-      "stabilizer": 8
+      "stabilizer": 4,
+      "fray": 0.55,
+      "streak": 0.62,
+      "pool": 0.9,
+      "uneven": 0.2
+     }
+    },
+    {
+     "name": "Alcohol brush nib",
+     "p": {
+      "size": 40,
+      "hardness": 0.78,
+      "spacing": 0.035,
+      "sizeMin": 0.12,
+      "sizeCurve": 1.2,
+      "opacity": 0.86,
+      "flow": 0.1,
+      "wetEdge": 0.3,
+      "blend": 2,
+      "stabilizer": 5,
+      "fray": 0.55,
+      "streak": 0.35,
+      "pool": 0.9,
+      "uneven": 0.2
      }
     },
     {
      "name": "Chisel marker",
      "p": {
-      "size": 48,
+      "size": 52,
       "tip": 1,
-      "roundness": 0.3,
+      "roundness": 0.26,
       "angle": -45,
-      "spacing": 0.02,
-      "opacity": 0.7,
-      "maxMode": 1,
+      "spacing": 0.012,
+      "sizeMin": 0.97,
+      "opacity": 0.92,
+      "flow": 0.07,
+      "wetEdge": 0.2,
       "blend": 2,
-      "stabilizer": 8
+      "stabilizer": 4,
+      "streak": 0.75,
+      "pool": 0.7,
+      "uneven": 0.25
+     }
+    },
+    {
+     "name": "Dry marker",
+     "p": {
+      "size": 46,
+      "tip": 1,
+      "roundness": 0.34,
+      "angle": -38,
+      "spacing": 0.02,
+      "opacity": 0.85,
+      "flow": 0.1,
+      "blend": 2,
+      "stabilizer": 3,
+      "streak": 1,
+      "velocitySize": 0.05,
+      "uneven": 0.6,
+      "grain": 8,
+      "grainStrength": 0.8,
+      "grainScale": 0.9,
+      "grainMode": 2,
+      "opacityMin": 0.4
      }
     },
     {
@@ -665,23 +837,29 @@
      "p": {
       "size": 50,
       "tip": 1,
-      "roundness": 0.45,
-      "angle": 80,
-      "spacing": 0.03,
-      "opacity": 0.45,
-      "maxMode": 1,
+      "roundness": 0.35,
+      "angle": 75,
+      "spacing": 0.02,
+      "opacity": 0.5,
+      "flow": 0.1,
+      "wetEdge": 0.35,
       "blend": 2,
-      "stabilizer": 14
+      "stabilizer": 10,
+      "streak": 0.3,
+      "pool": 0.6
      }
     },
     {
      "name": "Paint marker",
      "p": {
       "size": 26,
-      "hardness": 0.97,
-      "spacing": 0.05,
+      "hardness": 0.85,
+      "spacing": 0.04,
       "sizeMin": 0.85,
-      "stabilizer": 10
+      "stabilizer": 6,
+      "fray": 0.4,
+      "pool": 0.8,
+      "streak": 0.08
      }
     },
     {

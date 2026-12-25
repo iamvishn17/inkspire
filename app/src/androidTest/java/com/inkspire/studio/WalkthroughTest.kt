@@ -58,8 +58,8 @@ class WalkthroughTest {
         val r = canvas(); val w = d.displayWidth; val h = d.displayHeight
         log("$where screen ${w}x$h canvas $r")
         val bad = ArrayList<String>()
-        val must = if (phone) listOf("Home", "Undo", "Redo", "Save", "Menu", "Tools", "Tool settings", "Eraser", "Drawing colour", "Layers")
-            else Tool.entries.map { it.label } + listOf("Home", "Undo", "Redo", "Save", "Settings", "Swap colours", "Drawing colour", "New layer", "Delete layer", "Add mask", "Fit to screen", "Symmetry")
+        val must = if (phone) listOf("Quick wheel", "Undo", "Redo", "Save", "Menu", "Tools", "Tool settings", "Eraser", "Drawing colour", "Layers")
+            else Tool.entries.map { it.label } + listOf("Quick wheel", "Undo", "Redo", "Save", "Settings", "Swap colours", "Drawing colour", "New layer", "Delete layer", "Add mask", "Fit to screen", "Symmetry")
         val min = (24 * ins.targetContext.resources.displayMetrics.density).toInt() - 2
         for (n in must) {
             val b = d.findObjects(By.desc(n)).map { it.visibleBounds }.maxByOrNull { it.width() * it.height() }
@@ -98,7 +98,7 @@ class WalkthroughTest {
     private fun wave(y: Float) = canvas().let { r -> stroke { t -> Triple(r.left + r.width() * (0.2f + 0.6f * t), r.top + r.height() * (y + 0.06f * sin(t * 9)), 0.1f + 0.85f * sin(t * PI.toFloat())) } }
 
 
-    @Test fun a_wholeSession() { if (phone) return; drawAndEdit(); menusAndPanels(); keepAndReopen() }
+    @Test fun a_wholeSession() { if (phone) return; drawAndEdit(); menusAndPanels(); quickWheel(); scaling(); undoLimit(); keepAndReopen() }
 
     private fun drawAndEdit() {
         shot("01-home-empty")
@@ -130,6 +130,29 @@ class WalkthroughTest {
         desc("Deselect")
     }
 
+    private fun goHome() { desc("Quick wheel"); text("Home") }
+
+    /** Holds the corner button and flicks towards a slice, without a pause. */
+    private fun flick(degrees: Float, reach: Float, lift: Boolean = true) {
+        val b = d.findObject(By.desc("Quick wheel")).visibleBounds; val dp = ins.targetContext.resources.displayMetrics.density; val a = degrees * PI.toFloat() / 180
+        stroke(12, MotionEvent.TOOL_TYPE_FINGER) { t -> Triple(b.exactCenterX() + cos(a) * reach * dp * t, b.exactCenterY() + sin(a) * reach * dp * t, 0.5f) }
+        settle(400)
+    }
+    private fun quickWheel() {
+        val group = { ins.targetContext.getSharedPreferences("studio", 0).getString("wheel", null) }
+        // six slices of about 16 degrees: 2nd is Pencil, 4th is Eraser
+        flick(20f, 160f); find(By.text("HB pencil"), "pencil brushes after a short flick")
+        flick(53f, 260f); find(By.text("Hard eraser"), "eraser brushes after a flick past the rim")
+        flick(4f, 200f); find(By.text("G-pen"), "pen brushes")
+        flick(45f, 15f); assertTrue("a hold without a direction changes nothing", d.findObject(By.text("G-pen")) != null)
+        d.pressBack(); settle(300)
+        desc("Quick wheel"); shot("22-wheel"); text("Customise"); shot("23-wheel-editor"); text("Commands"); text("Swap colours"); text("Done")
+        assertTrue("custom slice was stored", group()!!.startsWith("swap"))
+        desc("Quick wheel"); text("Customise"); text("Reset"); text("Done")
+    }
+    private fun undoLimit() { repeat(9) { wave(0.3f + it * 0.04f) }; val end = SystemClock.uptimeMillis() + 15000; SystemClock.sleep(1500); while (state().undo.size > 7 && SystemClock.uptimeMillis() < end) SystemClock.sleep(200); assertEquals(7, state().undo.size) }
+    private fun scaling() { desc("Settings"); text("80%"); settle(800); text("Done"); checkLayout("80 percent"); shot("24-scale-80"); desc("Settings"); text("115%"); settle(800); shot("25-scale-115"); text("100%"); text("Done"); settle(500) }
+
     private fun menusAndPanels() {
         assertNotNull(d.wait(Until.findObject(By.desc("Canvas")), 8000))
         listOf("File", "Layer", "Filter").forEach { text(it); shot("08-menu-$it"); d.pressBack(); settle(300) }
@@ -146,14 +169,14 @@ class WalkthroughTest {
 
     private fun keepAndReopen() {
         val before = state()
-        desc("Home"); shot("18-leave"); text("Keep in library"); settle(4000); shot("19-home")
+        goHome(); shot("18-leave"); text("Keep in library"); settle(4000); shot("19-home")
         d.wait(Until.findObject(By.desc("Open Untitled")), 8000).click()
         assertNotNull(d.wait(Until.findObject(By.desc("Canvas")), 15000)); settle(2500)
         val after = state()
         assertEquals(before.layers.map { it.name }, after.layers.map { it.name })
         assertEquals(before.w, after.w)
         shot("20-reopened")
-        desc("Home"); settle(3000)
+        goHome(); settle(3000)
     }
 
     @Test fun d_hugeCanvas() {
@@ -166,7 +189,7 @@ class WalkthroughTest {
         val t = SystemClock.uptimeMillis(); wave(0.5f); log("stroke on 64 MP: ${SystemClock.uptimeMillis() - t} ms, stats ${String(NativeEngine.stats())}")
         shot("21-huge")
         File(shots, "stats.txt").writeText(String(NativeEngine.stats()))
-        desc("Home"); text("Discard drawing"); settle(2000)
+        goHome(); text("Discard drawing"); settle(2000)
     }
 
     @Test fun e_phone() {

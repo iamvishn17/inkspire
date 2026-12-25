@@ -53,6 +53,23 @@ void Engine::trimHistory() {
     while (undo_.size() > 8 && TilePool::get().spillBytes() > (3LL << 30)) undo_.pop_front();
 }
 
+void Engine::setHistoryLimit(int n) {
+    historyLimit_ = clampi(n, 1, 500);
+    trimHistory();
+    while (int(redo_.size()) > historyLimit_) redo_.pop_front();
+}
+
+void Engine::packHistory() {
+    std::set<Tile*> live;
+    for (auto& l : cur_.layers) { for (auto& e : l->px.t) live.insert(e.second.get()); for (auto& e : l->mask.t) live.insert(e.second.get()); }
+    std::set<Tile*> old;
+    for (auto* list : {&undo_, &redo_}) if (!list->empty()) for (auto& l : list->back().s.layers) {
+        for (auto& e : l->px.t) if (e.second.get()->px.load() && !live.count(e.second.get())) old.insert(e.second.get());
+        for (auto& e : l->mask.t) if (e.second.get()->px.load() && !live.count(e.second.get())) old.insert(e.second.get());
+    }
+    TilePool::get().pack({old.begin(), old.end()});
+}
+
 void Engine::clearHistory() { undo_.clear(); redo_.clear(); lastTag_.clear(); }
 
 void Engine::restore(DocState s) {
@@ -89,6 +106,7 @@ bool Engine::undo() {
     redo_.push_back({it.name, cur_});
     lastTag_.clear();
     restore(std::move(it.s));
+    packHistory();
     return true;
 }
 
@@ -100,6 +118,7 @@ bool Engine::redo() {
     undo_.push_back({it.name, cur_});
     lastTag_.clear();
     restore(std::move(it.s));
+    packHistory();
     return true;
 }
 

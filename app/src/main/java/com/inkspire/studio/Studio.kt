@@ -67,6 +67,7 @@ class Studio(app: Application) : AndroidViewModel(app) {
         val ram = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.totalMem
         // Decoded tiles take at most a tenth of memory; colder ones are packed, then moved to storage.
         NativeEngine.configure(app.cacheDir.path.u8, (ram / 10).coerceIn(160L shl 20, 768L shl 20), (ram / 24).coerceIn(80L shl 20, 384L shl 20))
+        NativeEngine.setHistoryLimit(prefs.undoSteps)
         library = Library(app)
         brushes = BrushLibrary(app)
     }
@@ -88,8 +89,23 @@ class Studio(app: Application) : AndroidViewModel(app) {
             if (changed) touched()
         }
         refreshImages(s)
+        withContext(Dispatchers.Main) { packWhenIdle() }
     }
     fun onStrokeDone() { op {} }
+    fun setUndoSteps(n: Int) { prefs.undoSteps = n; op { NativeEngine.setHistoryLimit(n) } }
+
+    private var idle: Job? = null
+    /** Shortly after the last change, pack the artwork in memory. Drawing unpacks only what it touches. */
+    private fun packWhenIdle() {
+        idle?.cancel()
+        idle = viewModelScope.launch {
+            delay(2500)
+            withContext(engine) {
+                val raw = org.json.JSONObject(String(NativeEngine.stats(), Charsets.UTF_8)).getLong("raw")
+                if (raw < 128L shl 20) NativeEngine.trimMemory(true)     // bigger documents are kept in check by the budget
+            }
+        }
+    }
     fun showBlockReason() { val s = String(NativeEngine.blockReason(), Charsets.UTF_8); if (s.isNotEmpty()) message = s }
     fun closePopups() { popupTick++ }
 
@@ -185,6 +201,14 @@ class Studio(app: Application) : AndroidViewModel(app) {
         syncBrush()
         if (t == Tool.MOVE && transform == null && doc.w > 0) beginTransform()
     }
+    fun pickLastTool() = pickTool(previousTool)
+    fun togglePanels() { val on = prefs.leftDock || prefs.rightDock; prefs.leftDock = !on; prefs.rightDock = !on }
+
+    val wheel: List<String> get() = prefs.wheel.split('\n').filter { it.isNotEmpty() }.ifEmpty { DEFAULT_WHEEL.split('\n') }
+    fun setWheelSlot(i: Int, id: String) { prefs.wheel = wheel.toMutableList().also { it[i] = id }.joinToString("\n") }
+    fun setWheelSize(n: Int) { val spare = listOf("undo", "tool:FILL", "tool:BLEND", "swap", "fit", "newLayer"); prefs.wheel = (wheel + spare.filter { it !in wheel } + List(9) { "undo" }).take(n).joinToString("\n") }
+    fun resetWheel() { prefs.wheel = DEFAULT_WHEEL }
+
     fun pickBrush(b: Brush) {
         chosen[b.group] = b.id
         prefs.toolBrushes = chosen.entries.joinToString("\n") { "${it.key}\t${it.value}" }

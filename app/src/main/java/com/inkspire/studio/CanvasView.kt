@@ -122,6 +122,11 @@ class CanvasView(context: Context, private val s: Studio) : GLSurfaceView(contex
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val i = e.actionIndex
+        for (k in 0 until e.pointerCount) if (isPen(e, k)) {          // a touching pen sends no hover events, so follow it here
+            main.removeCallbacks(hideOutline)
+            s.hover = e.getX(k) to e.getY(k)
+            if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL || e.actionMasked == MotionEvent.ACTION_POINTER_UP && k == i) main.postDelayed(hideOutline, 250)
+        }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 requestFocus()
@@ -255,7 +260,9 @@ class CanvasView(context: Context, private val s: Studio) : GLSurfaceView(contex
         requestRender()
     }
 
+    private val hideOutline = Runnable { s.hover = null }
     override fun onHoverEvent(e: MotionEvent): Boolean {
+        main.removeCallbacks(hideOutline)
         s.hover = if (e.actionMasked == MotionEvent.ACTION_HOVER_EXIT) null else e.x to e.y
         if (isPen(e, 0)) penActiveAt = e.eventTime
         return true

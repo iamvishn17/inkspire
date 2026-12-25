@@ -16,7 +16,7 @@ enum class BP {
     KIND, SIZE, OPACITY, FLOW, HARDNESS, SPACING, ROUNDNESS, ANGLE, ANGLE_MODE, TIP, GRAIN, GRAIN_STRENGTH, GRAIN_SCALE, GRAIN_MODE,
     SIZE_MIN, SIZE_CURVE, OPACITY_MIN, FLOW_MIN, TILT_SIZE, TILT_OPACITY, VELOCITY_SIZE, JITTER_SIZE, JITTER_ANGLE, JITTER_FLOW,
     SCATTER, COUNT, JITTER_HUE, JITTER_SAT, JITTER_VAL, JITTER_SUB, MIX, STRETCH, WET_EDGE, BLEND, STABILIZER, TAPER_IN, TAPER_OUT,
-    MAX_MODE, AA, STRENGTH, AIRBRUSH, TARGET
+    MAX_MODE, AA, STRENGTH, AIRBRUSH, TARGET, FRAY, STREAK, POOL, UNEVEN
 }
 
 class Brush(val id: String, val name: String, val group: String, val p: FloatArray, val custom: Boolean = false) {
@@ -30,7 +30,7 @@ class Brush(val id: String, val name: String, val group: String, val p: FloatArr
 class BrushGroup(val name: String, val icon: String)
 
 val TIP_NAMES = listOf("Round", "Flat", "Bristle", "Charcoal", "Splatter", "Chalk", "Dry streaks", "Leaf", "Sparkle", "Cloud", "Grass", "Spray", "Blot", "Sponge")
-val GRAIN_NAMES = listOf("None", "Drawing paper", "Canvas", "Watercolour paper", "Rough paper", "Noise", "Laid paper", "Dots")
+val GRAIN_NAMES = listOf("None", "Drawing paper", "Canvas", "Watercolour paper", "Rough paper", "Noise", "Laid paper", "Dots", "Pencil tooth")
 
 /** Built-in brushes, the changes made to them, and brushes the artist created. */
 class BrushLibrary(private val context: Context) {
@@ -76,7 +76,11 @@ class BrushLibrary(private val context: Context) {
             val v = b.getJSONArray("p")
             val p = FloatArray(BP.entries.size) { if (it < v.length()) v.getDouble(it).toFloat() else 0f }
             val id = b.getString("id")
-            live[id] = Brush(id, b.getString("name"), b.getString("group"), p, b.optBoolean("custom"))
+            val saved = Brush(id, b.getString("name"), b.getString("group"), p, b.optBoolean("custom"))
+            // Tweaks made to the first alpha's brushes would hide the rebuilt ones: keep only the size.
+            val old = o.optInt("v", 1) < 2 && !saved.custom
+            if (old && factory[id] == null) continue
+            live[id] = if (old) factory.getValue(id).with(BP.SIZE, saved[BP.SIZE]) else saved
             if (id !in order) order.add(id)
         }
     }
@@ -90,7 +94,7 @@ class BrushLibrary(private val context: Context) {
                 .put("p", JSONArray().also { p -> b.p.forEach { p.put(it.toDouble()) } }))
         }
         val tmp = File(file.path + ".tmp")
-        tmp.writeText(JSONObject().put("brushes", a).toString())
+        tmp.writeText(JSONObject().put("v", 2).put("brushes", a).toString())
         tmp.renameTo(file)
     }
 

@@ -5,6 +5,8 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import kotlin.reflect.KProperty
 
+const val DEFAULT_WHEEL = "tool:PEN\ntool:PENCIL\ntool:PAINT\ntool:ERASER\ntool:PICKER\ntool:MOVE"
+
 /** Settings that survive restarts. Each one is Compose state backed by SharedPreferences. */
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("studio", Context.MODE_PRIVATE)
@@ -40,5 +42,8 @@ class Prefs(context: Context) {
     var color1 by Pref("color1", 0xFF1B1B1F.toInt())
     var color2 by Pref("color2", -1)
     var toolBrushes by Pref("toolBrushes", "")
+    var uiScale by Pref("uiScale", 1f)
+    var undoSteps by Pref("undoSteps", 7)
+    var wheel by Pref("wheel", DEFAULT_WHEEL)
     var cleanExit by Pref("cleanExit", true)
 }

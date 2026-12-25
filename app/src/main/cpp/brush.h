@@ -15,22 +15,24 @@ enum BrushParam {
     BP_SIZE_MIN, BP_SIZE_CURVE, BP_OPACITY_MIN, BP_FLOW_MIN, BP_TILT_SIZE, BP_TILT_OPACITY, BP_VELOCITY_SIZE,
     BP_JITTER_SIZE, BP_JITTER_ANGLE, BP_JITTER_FLOW, BP_SCATTER, BP_COUNT, BP_JITTER_HUE, BP_JITTER_SAT, BP_JITTER_VAL,
     BP_JITTER_SUB, BP_MIX, BP_STRETCH, BP_WET_EDGE, BP_BLEND, BP_STABILIZER, BP_TAPER_IN, BP_TAPER_OUT,
-    BP_MAX_MODE, BP_AA, BP_STRENGTH, BP_AIRBRUSH, BP_TARGET, BP_N
+    BP_MAX_MODE, BP_AA, BP_STRENGTH, BP_AIRBRUSH, BP_TARGET,
+    BP_FRAY, BP_STREAK, BP_POOL, BP_UNEVEN, BP_N
 };
 enum { BK_PAINT, BK_ERASE, BK_SMUDGE, BK_BLUR, BK_LIQUIFY, BK_BLOAT, BK_PINCH, BK_TWIRL };
-enum { GRAIN_MULTIPLY, GRAIN_HEIGHT };
+// MULTIPLY tints, HEIGHT catches on peaks, TOOTH also limits how dark each spot of paper can ever get.
+enum { GRAIN_MULTIPLY, GRAIN_HEIGHT, GRAIN_TOOTH };
 
 struct Brush {
     float p[BP_N] = {0};
     float operator[](int i) const { return p[i]; }
 };
 
-constexpr int TIP_SIZE = 256, TIP_BUILTIN = 14, GRAIN_SIZE = 512, GRAIN_COUNT = 8;
+constexpr int TIP_SIZE = 256, TIP_BUILTIN = 14, GRAIN_SIZE = 512, GRAIN_COUNT = 9;
 void setCustomTip(int id, const uint8_t* alpha);     // 256x256, id >= 100
 const uint8_t* builtinTip(int id);
 const uint8_t* grainTexture(int id);
 
-struct Dab { float x, y, size, angle, round, flow, cap, r, g, b, dist; };
+struct Dab { float x, y, size, angle, round, flow, cap, r, g, b, dist, press; };
 
 class Stroke {
 public:
@@ -72,6 +74,11 @@ private:
     P s1_{}, s2_{}, last_{}, prev_{}, mid_{};
     std::vector<std::vector<uint8_t>> tipMip_;
     const uint8_t* grain_ = nullptr;
+    const uint8_t* fibre_ = nullptr;   // paper that ink edges creep along
+    float lanes_[2][257] = {{0}};       // how well each part of the nib is inked, fixed per stroke
+    float wobble(float at, uint32_t salt) const;
+    uint32_t seed_ = 1;
+    bool blot_ = true;
     int wet_ = 0;
     int count_ = 0;
     float carry_ = 0, length_ = 0, dir_ = 0, speed_ = 0;

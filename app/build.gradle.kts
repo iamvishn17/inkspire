@@ -14,8 +14,8 @@ android {
         applicationId = "com.inkspire.studio"
         minSdk = 26
         targetSdk = 35
-        versionCode = 100
-        versionName = "1.0.0-alpha1"
+        versionCode = 101
+        versionName = "1.0.0-alpha2"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -138,6 +138,7 @@ static void makeGrain(int id, std::vector<uint8_t>& o) {
             case 5: m = 0.35f + 0.65f * hf(x / 2, y / 2, 4); break;                                          // fine noise
             case 6: { float a = noise(u * 24, v * 256, 24, 6, 256); m = 0.55f * a + 0.45f * noise(u * 8, v * 128, 8, 2, 128); break; }  // laid fibres
             case 7: { float a = std::fmod(u * 64, 1.f) - 0.5f, b = std::fmod(v * 64, 1.f) - 0.5f; m = 1 - 1.6f * std::sqrt(a * a + b * b); break; }  // dots
+            case 8: m = 0.52f * noise(u * 256, v * 256, 256, 71) + 0.28f * hf(x, y, 72) + 0.20f * fbm(u, v, 48, 2, 73); break;           // pencil tooth
             default: break;
         }
         f[size_t(y * N + x)] = m;

@@ -203,6 +203,28 @@ static void sheet(std::map<std::string, Brush>& B, const std::vector<std::string
     std::string err; Io::exportPng(e, out, false, 0, err);
 }
 
+// Brushes the way a hand uses them: hatching, slow and fast lines, overlapping swatches.
+static void feel(std::map<std::string, Brush>& B, const char* out) {
+    std::vector<std::string> n = {"G-pen", "Real_G-pen", "Ballpoint", "HB_pencil", "Mechanical_pencil", "Soft_6B", "Coloured_pencil", "Alcohol_marker", "Alcohol_brush_nib", "Chisel_marker", "Dry_marker", "Transparent_wash"};
+    Engine e; e.newDoc(1800, int(n.size() + 1) / 2 * 300, 300, 0xFFFFFFFF, true);
+    auto run = [&](const Brush& b, uint32_t c, std::vector<std::array<float, 3>> p, double dt, float tilt = 0) {
+        e.setBrush(b, c, 0xFFFFFFFF); std::vector<InputEvent> v; double t = 0;
+        for (size_t i = 0; i < p.size(); i++) { v.push_back({i ? IN_MOVE : IN_DOWN, p[i][0], p[i][1], p[i][2], tilt, 0.8f, t}); t += dt; }
+        v.push_back({IN_UP, p.back()[0], p.back()[1], 0, tilt, 0.8f, t}); e.pushInput(v.data(), int(v.size())); e.processInput(0); };
+    for (size_t i = 0; i < n.size(); i++) {
+        float x = float(i % 2 * 900) + 30, y = float(i / 2 * 300) + 20; Brush b = B[n[i]]; bool mk = b[BP_BLEND] == 2; uint32_t c = mk ? 0xFFE0805A : i < 3 ? 0xFF151518 : i == 6 ? 0xFF2D62B8 : 0xFF2C2C30;
+        for (int k = 0; k < (mk ? 5 : 14); k++) { std::vector<std::array<float, 3>> p; float yy = y + k * (mk ? b[BP_SIZE] * .8f : 17.f); for (int j = 0; j <= 30; j++) { float t = j / 30.f; p.push_back({x + t * 230 + k * (mk ? 0 : 1.5f), yy + (mk ? 0 : -t * 46 + 46), .25f + .5f * std::sin(t * 3.1f)}); } if (k & 1) std::reverse(p.begin(), p.end()); run(b, c, p, 4); }
+        for (int k = 0; k < 3; k++) { std::vector<std::array<float, 3>> p; for (int j = 0; j <= 60; j++) { float t = j / 60.f; p.push_back({x + 280 + t * 260, y + 40 + k * 80 + 26 * std::sin(t * 7 + k), k == 0 ? .12f + .2f * t : k == 1 ? std::max(0.02f, std::sin(t * 3.1415f)) : .9f}); } run(b, c, p, k == 2 ? 14 : 3); }
+        for (int d = 0; d < 2; d++) for (int k = 0; k < (mk ? 4 : 12); k++) { float g = mk ? b[BP_SIZE] * .85f : 15; std::vector<std::array<float, 3>> p; for (int j = 0; j <= 24; j++) { float t = j / 24.f; if (d) p.push_back({x + 590 + k * g, y + 20 + t * 200, .55f}); else p.push_back({x + 575 + t * 220, y + 30 + k * g, .55f}); } run(b, c, p, 4, !mk && d ? .0f : 0); }
+    }
+    std::string err; Io::exportPng(e, out, false, 0, err);
+}
+static void undoMemory(std::map<std::string, Brush>& B) {
+    Engine e; e.setHistoryLimit(7); e.newDoc(1500, 1500, 300, 0xFFFFFFFF, true); TilePool::get().trim(true); auto mb = [] { return (TilePool::get().rawBytes() + TilePool::get().packedBytes()) / 1048576.0; };
+    double a = mb(); stroke(e, B["G-pen"], 0xFF000000, wave(100, 700, 1300, 300)); double b = mb(); for (int i = 0; i < 40; i++) stroke(e, B["G-pen"], 0xFF000000, wave(100, 700, 1300, 300)); double c = mb(); e.undo(); double d = mb(); TilePool::get().trim(true);
+    printf("undo memory, MB: empty %.2f, one line %.2f, 41 lines %.2f, after undo %.2f, idle %.2f\n", a, b, c, d, mb()); int n = 1; while (e.undo()) n++; CHECK(n == 7);
+}
+
 static void bench() {
     std::vector<uint8_t> a(TS * TS * 4), b(TS * TS * 4), m(TS * TS); for (size_t i = 0; i < a.size(); i++) { a[i] = uint8_t(i * 7); b[i] = uint8_t(i * 13); } for (size_t i = 0; i < m.size(); i++) m[i] = uint8_t(i);
     for (size_t i = 0; i < a.size(); i++) { a[i] = std::min(a[i], a[i | 3]); b[i] = std::min(b[i], b[i | 3]); }
@@ -216,6 +238,7 @@ int main(int c, char** v) {
     if (what == "sheet") { sheet(B, order, v[3]); return 0; }
     if (what == "bench") { bench(); return 0; }
     if (what == "huge") { huge(B, 8000, 8000, 10); huge(B, 16000, 12000, 4); return fails; }
-    basics(B); editing(B); files(B); fuzz(B, order);
+    if (what == "feel") { feel(B, v[3]); return 0; }
+    undoMemory(B); basics(B); editing(B); files(B); fuzz(B, order);
     printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails != 0;
 }
