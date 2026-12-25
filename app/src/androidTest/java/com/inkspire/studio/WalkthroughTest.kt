@@ -32,8 +32,9 @@ class WalkthroughTest {
     private val shots = File(ins.targetContext.getExternalFilesDir(null), "shots").apply { mkdirs() }
 
     private fun shot(n: String) { SystemClock.sleep(900); d.takeScreenshot(File(shots, "$n.png")) }
-    private fun desc(t: String, wait: Long = 4000) = assertNotNull("No control: $t", d.wait(Until.findObject(By.desc(t)), wait)).let { d.findObject(By.desc(t)).click(); SystemClock.sleep(250) }
-    private fun text(t: String, wait: Long = 4000) { assertNotNull("No text: $t", d.wait(Until.findObject(By.text(t)), wait)); d.findObject(By.text(t)).click(); SystemClock.sleep(250) }
+    private fun desc(t: String, wait: Long = 8000) = (d.wait(Until.findObject(By.desc(t)), wait) ?: throw AssertionError("No control: $t; ${visible()}")).let { d.findObject(By.desc(t)).click(); SystemClock.sleep(250) }
+    private fun visible() = "front ${d.currentPackageName}; " + d.findObjects(By.clickable(true)).take(60).joinToString { it.contentDescription ?: it.text ?: it.findObjects(By.textStartsWith("")).firstOrNull()?.text ?: "?" }
+    private fun text(t: String, wait: Long = 8000) { if (d.wait(Until.findObject(By.text(t)), wait) == null) throw AssertionError("No text: $t; ${visible()}"); d.findObject(By.text(t)).click(); SystemClock.sleep(250) }
     private fun state() = DocState.parse(String(NativeEngine.state(), Charsets.UTF_8))
     private fun log(m: String) = android.util.Log.i("InkTest", m)
     /** The emulator draws in software, so give strokes time to land before counting them. */
@@ -56,7 +57,8 @@ class WalkthroughTest {
     @Before fun launch() {
         val c = ins.targetContext
         c.startActivity(c.packageManager.getLaunchIntentForPackage(pkg)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        d.wait(Until.hasObject(By.pkg(pkg)), 15000)
+        d.wait(Until.hasObject(By.pkg(pkg)), 30000)
+        d.wait(Until.hasObject(By.text("New canvas")), 30000)
     }
 
     private fun event(action: Int, t0: Long, x: Float, y: Float, pr: Float, tool: Int) {

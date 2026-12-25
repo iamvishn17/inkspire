@@ -11,6 +11,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -273,7 +274,7 @@ private fun LeftDock(s: Studio, a: Actions, width: androidx.compose.ui.unit.Dp) 
     Column(Modifier.width(width).fillMaxHeight().background(c.panel)) {
         val g = s.tool.group
         Panel(s.tool.label) { }
-        ToolOptions(s) { a.dialog = "brush" }
+        Column(Modifier.weight(if (g != null) 1.15f else 1f, fill = g == null).verticalScroll(rememberScrollState())) { ToolOptions(s) { a.dialog = "brush" } }
         if (g != null) { Box(Modifier.fillMaxWidth().height(1.dp).background(c.line)); BrushList(s, g, Modifier.weight(1f)) { a.dialog = "brush" } }
     }
 }
@@ -347,7 +348,10 @@ private fun PhoneWorkspace(s: Studio, a: Actions) {
             }
             if (sheet != null) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(if (sheet == "tools") 0.34f else 0.62f).shadow(16.dp).background(c.panel, RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)).padding(top = 6.dp)) {
                 when (sheet) {
-                    "brush" -> { ToolOptions(s) { a.dialog = "brush" }; s.tool.group?.let { BrushList(s, it, Modifier.weight(1f)) { a.dialog = "brush" } } }
+                    "brush" -> Row(Modifier.fillMaxSize()) {
+                        s.tool.group?.let { BrushList(s, it, Modifier.weight(0.8f)) { a.dialog = "brush" } }
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { ToolOptions(s) { a.dialog = "brush" } }
+                    }
                     "tools" -> ToolGrid(s) { sheet = null }
                     "color" -> Column(Modifier.padding(top = 6.dp)) { ColorPanel(s) }
                     "layers" -> LayerPanel(s, Modifier.weight(1f))
