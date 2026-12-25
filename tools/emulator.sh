@@ -14,4 +14,6 @@ adb exec-out screencap -p > out/final.png
 adb logcat -d > out/logcat.txt
 adb pull /sdcard/Android/data/com.inkspire.studio/files/shots out/ || true
 adb shell dumpsys meminfo com.inkspire.studio > out/meminfo.txt
+echo "--- test log"; grep -E "InkTest|FATAL|AndroidRuntime|DEBUG   :|libinkengine" out/logcat.txt | cut -c20-260 | head -150
+grep -E "TOTAL PSS|Native Heap|Graphics" out/meminfo.txt
 grep -q "^OK" out/result.txt

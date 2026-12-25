@@ -35,6 +35,22 @@ class WalkthroughTest {
     private fun desc(t: String, wait: Long = 4000) = assertNotNull("No control: $t", d.wait(Until.findObject(By.desc(t)), wait)).let { d.findObject(By.desc(t)).click(); SystemClock.sleep(250) }
     private fun text(t: String, wait: Long = 4000) { assertNotNull("No text: $t", d.wait(Until.findObject(By.text(t)), wait)); d.findObject(By.text(t)).click(); SystemClock.sleep(250) }
     private fun state() = DocState.parse(String(NativeEngine.state(), Charsets.UTF_8))
+    private fun log(m: String) = android.util.Log.i("InkTest", m)
+    /** The emulator draws in software, so give strokes time to land before counting them. */
+    private fun expectUndo(n: Int) { val end = SystemClock.uptimeMillis() + 15000; while (state().undo.size != n && SystemClock.uptimeMillis() < end) SystemClock.sleep(150); assertEquals("undo steps ${state().undo}", n, state().undo.size) }
+    private val phone get() = d.displayWidth / ins.targetContext.resources.displayMetrics.density < 840
+    /** Every named control must be on screen, and nothing docked may sit on the canvas. */
+    private fun checkLayout(where: String) {
+        val r = canvas(); val w = d.displayWidth; val h = d.displayHeight
+        log("$where screen ${w}x$h canvas $r")
+        val bad = ArrayList<String>()
+        d.findObjects(By.pkg(pkg).clickable(true)).forEach { o -> val b = o.visibleBounds; val n = o.contentDescription ?: o.text ?: o.children.firstOrNull()?.text ?: "?"
+            log("$where control '$n' $b")
+            if (b.width() < 24 || b.height() < 24 || b.right > w || b.bottom > h) bad += "$n $b"
+        }
+        assertTrue("clipped or tiny controls: $bad", bad.isEmpty())
+        if (!phone) for (n in listOf("Colour wheel", "Pen", "New layer")) { val b = d.findObject(By.desc(n))?.visibleBounds; assertNotNull("$n missing", b); assertTrue("$n overlaps the canvas", !android.graphics.Rect.intersects(b!!, r)) }
+    }
     private fun settle(ms: Long = 700) { SystemClock.sleep(ms); d.waitForIdle() }
 
     @Before fun launch() {
@@ -61,19 +77,21 @@ class WalkthroughTest {
     private fun wave(y: Float) = canvas().let { r -> stroke { t -> Triple(r.left + r.width() * (0.2f + 0.6f * t), r.top + r.height() * (y + 0.06f * sin(t * 9)), 0.1f + 0.85f * sin(t * PI.toFloat())) } }
 
 
-    @Test fun a_drawAndEdit() {
+    @Test fun a_wholeSession() { if (phone) return; drawAndEdit(); menusAndPanels(); keepAndReopen() }
+
+    private fun drawAndEdit() {
         shot("01-home-empty")
         text("New canvas"); shot("02-new-canvas"); text("Illustration"); text("Create")
         assertNotNull(d.wait(Until.findObject(By.desc("Canvas")), 8000)); settle(1500)
         assertEquals(3508, state().w)
         shot("03-workspace")
         wave(0.25f)
-        assertEquals("one stroke is one undo step", 1, state().undo.size)
+        expectUndo(1); checkLayout("workspace")
         desc("Paint"); text("Oil paint"); wave(0.4f)
         desc("Watercolour"); wave(0.55f)
         desc("Airbrush"); wave(0.7f)
         desc("Pencil"); wave(0.82f)
-        assertEquals(5, state().undo.size)
+        expectUndo(5)
         shot("04-strokes")
         // the old app crashed when drawing on a tile that undo had just restored
         repeat(5) { desc("Undo") }; assertTrue(!state().canUndo); repeat(5) { desc("Redo") }; wave(0.4f); repeat(2) { desc("Undo") }; wave(0.4f)
@@ -91,7 +109,7 @@ class WalkthroughTest {
         desc("Deselect")
     }
 
-    @Test fun b_menusAndPanels() {
+    private fun menusAndPanels() {
         assertNotNull(d.wait(Until.findObject(By.desc("Canvas")), 8000))
         listOf("File", "Layer", "Filter").forEach { text(it); shot("08-menu-$it"); d.pressBack(); settle(300) }
         text("Filter"); text("Gaussian blur…"); settle(1500); shot("09-filter"); text("Apply"); settle()
@@ -105,7 +123,7 @@ class WalkthroughTest {
         desc("Settings"); shot("16-settings"); text("Light"); settle(); text("Done"); shot("17-light"); desc("Settings"); text("Dark"); text("Done")
     }
 
-    @Test fun c_keepAndReopen() {
+    private fun keepAndReopen() {
         val before = state()
         desc("Home"); shot("18-leave"); text("Keep in library"); settle(4000); shot("19-home")
         d.wait(Until.findObject(By.desc("Open Untitled")), 8000).click()
@@ -118,14 +136,25 @@ class WalkthroughTest {
     }
 
     @Test fun d_hugeCanvas() {
+        if (phone) return
         text("New canvas"); text("Poster"); text("Create"); assertNotNull(d.wait(Until.findObject(By.desc("Canvas")), 8000)); settle(2000)
         assertEquals(8000, state().w)
         repeat(6) { i -> desc("New layer"); desc("Watercolour"); wave(0.2f + i * 0.1f); desc("Paint"); wave(0.25f + i * 0.1f) }
         assertEquals("every layer was created", 7, state().layers.size)
         repeat(4) { desc("Undo") }; repeat(4) { desc("Redo") }
-        val t = SystemClock.uptimeMillis(); wave(0.5f); android.util.Log.i("InkTest", "stroke on 64 MP: ${SystemClock.uptimeMillis() - t} ms, stats ${String(NativeEngine.stats())}")
+        val t = SystemClock.uptimeMillis(); wave(0.5f); log("stroke on 64 MP: ${SystemClock.uptimeMillis() - t} ms, stats ${String(NativeEngine.stats())}")
         shot("21-huge")
         File(shots, "stats.txt").writeText(String(NativeEngine.stats()))
         desc("Home"); text("Discard drawing"); settle(2000)
+    }
+
+    @Test fun e_phone() {
+        if (!phone) return
+        text("New canvas"); text("Square"); text("Create"); assertNotNull(d.wait(Until.findObject(By.desc("Canvas")), 8000)); settle(2000)
+        wave(0.5f); expectUndo(1); checkLayout("phone")
+        desc("Tools"); desc("Paint"); desc("Tool settings"); text("Oil paint"); desc("Tool settings"); wave(0.55f); expectUndo(2)
+        desc("Layers"); desc("New layer"); settle(); assertEquals(2, state().layers.size); checkLayout("phone layers"); desc("Layers")
+        desc("Menu"); text("Edit"); assertNotNull(d.wait(Until.findObject(By.text("Copy merged")), 3000)); d.pressBack()
+        shot("30-phone")
     }
 }
