@@ -76,7 +76,7 @@ class Studio(app: Application) : AndroidViewModel(app) {
         try {
             f()
             if (refresh) publish()
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { Diagnostics.log("op failed: $e"); message = e.message ?: "That did not work" }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { Diagnostics.log("op failed: $e"); android.util.Log.w("Inkspire", "op failed", e); message = e.message ?: "That did not work" }
         canvas?.requestRender()
     }
     private suspend fun publish() {

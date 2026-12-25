@@ -33,8 +33,21 @@ class WalkthroughTest {
 
     private fun shot(n: String) { SystemClock.sleep(900); d.takeScreenshot(File(shots, "$n.png")) }
     private fun desc(t: String, wait: Long = 8000) = (d.wait(Until.findObject(By.desc(t)), wait) ?: throw AssertionError("No control: $t; ${visible()}")).let { d.findObject(By.desc(t)).click(); SystemClock.sleep(250) }
-    private fun visible() = "front ${d.currentPackageName}; " + d.findObjects(By.clickable(true)).take(60).joinToString { it.contentDescription ?: it.text ?: it.findObjects(By.textStartsWith("")).firstOrNull()?.text ?: "?" }
-    private fun text(t: String, wait: Long = 8000) { if (d.wait(Until.findObject(By.text(t)), wait) == null) throw AssertionError("No text: $t; ${visible()}"); d.findObject(By.text(t)).click(); SystemClock.sleep(250) }
+    private fun visible() = "front ${d.currentPackageName}; " + d.findObjects(By.clickable(true)).take(200).joinToString { it.contentDescription ?: it.text ?: it.children.firstOrNull()?.text ?: "?" }
+    /** Polls with a fresh accessibility tree each time; UiAutomator otherwise caches old labels. */
+    private fun find(by: androidx.test.uiautomator.BySelector, what: String, wait: Long = 10000): androidx.test.uiautomator.UiObject2 {
+        val end = SystemClock.uptimeMillis() + wait
+        var n = 0
+        while (true) {
+            d.findObject(by)?.let { if (n > 8) log("slow to appear: $what, $n polls"); return it }
+            if (SystemClock.uptimeMillis() > end) throw AssertionError("Missing $what; mask=${state().layers.map { it.hasMask }} ${visible()}")
+            n++
+            SystemClock.sleep(250)
+            if (android.os.Build.VERSION.SDK_INT >= 34) ins.uiAutomation.clearCache()
+        }
+    }
+    private fun desc(t: String) { find(By.desc(t), "control $t").click(); SystemClock.sleep(250) }
+    private fun text(t: String) { find(By.text(t), "text $t").click(); SystemClock.sleep(250) }
     private fun state() = DocState.parse(String(NativeEngine.state(), Charsets.UTF_8))
     private fun log(m: String) = android.util.Log.i("InkTest", m)
     /** The emulator draws in software, so give strokes time to land before counting them. */
