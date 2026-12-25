@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,7 +96,7 @@ fun WheelButton(s: Studio, a: Actions, w: WheelState) {
     val haptic = LocalHapticFeedback.current
     val px = LocalDensity.current.density
     Box(
-        Modifier.size(40.dp, 36.dp).clip(RoundedCornerShape(7.dp)).background(if (w.open) c.accent else c.raised)
+        Modifier.systemGestureExclusion().size(40.dp, 36.dp).clip(RoundedCornerShape(7.dp)).background(if (w.open) c.accent else c.raised)
             .onGloballyPositioned { w.button = it.boundsInRoot(); w.origin = w.button.center }
             .semantics { contentDescription = "Quick wheel"; onClick { w.pinned = !w.open; w.open = !w.open; true } }
             .pointerInput(px) {
@@ -112,6 +113,7 @@ fun WheelButton(s: Studio, a: Actions, w: WheelState) {
                     while (true) {
                         val e = awaitPointerEvent()
                         val ch = e.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ch.pressed && ch.isConsumed) { w.open = false; break }      // the system took the gesture over
                         ch.consume()
                         val d = ch.position - center
                         if (d.getDistance() > 18 * px) moved = true
