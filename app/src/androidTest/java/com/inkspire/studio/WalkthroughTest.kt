@@ -45,9 +45,13 @@ class WalkthroughTest {
         val r = canvas(); val w = d.displayWidth; val h = d.displayHeight
         log("$where screen ${w}x$h canvas $r")
         val bad = ArrayList<String>()
-        d.findObjects(By.pkg(pkg).clickable(true)).forEach { o -> val b = o.visibleBounds; val n = o.contentDescription ?: o.text ?: o.children.firstOrNull()?.text ?: "?"
+        val must = if (phone) listOf("Home", "Undo", "Redo", "Save", "Menu", "Tools", "Tool settings", "Eraser", "Drawing colour", "Layers")
+            else Tool.entries.map { it.label } + listOf("Home", "Undo", "Redo", "Save", "Settings", "Swap colours", "Drawing colour", "New layer", "Delete layer", "Add mask", "Fit to screen", "Symmetry")
+        val min = (24 * ins.targetContext.resources.displayMetrics.density).toInt() - 2
+        for (n in must) {
+            val b = d.findObjects(By.desc(n)).map { it.visibleBounds }.maxByOrNull { it.width() * it.height() }
             log("$where control '$n' $b")
-            if (b.width() < 24 || b.height() < 24 || b.right > w || b.bottom > h) bad += "$n $b"
+            if (b == null || b.width() < min || b.height() < min || b.right > w || b.bottom > h) bad += "$n $b"
         }
         assertTrue("clipped or tiny controls: $bad", bad.isEmpty())
         if (!phone) for (n in listOf("Colour wheel", "Pen", "New layer")) { val b = d.findObject(By.desc(n))?.visibleBounds; assertNotNull("$n missing", b); assertTrue("$n overlaps the canvas", !android.graphics.Rect.intersects(b!!, r)) }

@@ -36,13 +36,15 @@ import kotlinx.coroutines.withContext
 @Composable
 fun ToolRail(s: Studio, modifier: Modifier = Modifier) {
     val c = Ink.c
-    Column(modifier.width(48.dp).fillMaxHeight().background(c.panel).verticalScroll(rememberScrollState()).padding(vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Tool.entries.forEach { t ->
-            if (t == Tool.PEN || t == Tool.FILL) Box(Modifier.padding(vertical = 4.dp).size(26.dp, 1.dp).background(c.line))
-            IconBtn(t.icon, t.label, on = s.tool == t, size = 40.dp, glyph = 22.dp) { s.pickTool(t) }
+    Column(modifier.width(48.dp).fillMaxHeight().background(c.panel), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Tool.entries.forEach { t ->
+                if (t == Tool.PEN || t == Tool.FILL) Box(Modifier.padding(vertical = 3.dp).size(26.dp, 1.dp).background(c.line))
+                IconBtn(t.icon, t.label, on = s.tool == t, size = 37.dp, glyph = 21.dp) { s.pickTool(t) }
+            }
         }
-        Spacer(Modifier.height(8.dp))
-        ColorChips(s)
+        // always reachable, however short the screen is
+        Box(Modifier.padding(vertical = 6.dp)) { ColorChips(s) }
     }
 }
 
